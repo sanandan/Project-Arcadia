@@ -44,3 +44,13 @@ All binaries are cross-compiled on macOS Apple Silicon using Project Arcadia's c
     CC="zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -falign-functions=32" \
     LDFLAGS="-shared -s -Wl,--symbol-ordering-file=patches/snes9x2005/functions.lld.txt"
   ```
+
+## 5. `gpsp_libretro.so` (GBA — `master @ e887ade`)
+- **Upstream base:** `https://github.com/libretro/gpsp` @ `e887ade` (+ `patches/gpsp/mips-cacheflush.patch`, 106 commits ahead of `5819380c`: MIPS branch cache `584a00d6`, idle loops `26d9c35b`, inline block transfers `caffe41c`, `-fPIC` fix `25bb488d`).
+- **Build command:**
+  ```bash
+  patch -p1 < patches/gpsp/mips-cacheflush.patch
+  make -j8 platform=unix CPU_ARCH=mips HAVE_DYNAREC=1 MMAP_JIT_CACHE=0 \
+    CC="zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -falign-functions=32 -DPIC -fPIC" \
+    LDFLAGS="-shared -s -Wl,-Bsymbolic"
+  ```
