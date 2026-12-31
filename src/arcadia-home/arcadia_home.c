@@ -7395,24 +7395,74 @@ static int copy_to_exec_tmp(const char *src, const char *dst) {
 
 static void ensure_psx_home_migrated(const char *psx_home) {
     mkdir_p_path(psx_home);
-    char dst[320];
+    char dst[320], tmp[336];
     snprintf(dst, sizeof dst, "%s/.pcsx4all", psx_home);
+    snprintf(tmp, sizeof tmp, "%s/.pcsx4all.tmp", psx_home);
     if (access(dst, F_OK) == 0) return; /* Never overwrite existing persistent PS1 saves/config */
-    const char *legacy[2] = { "/.pcsx4all", "/root/.pcsx4all" };
-    for (int i = 0; i < 2; i++) {
-        struct stat st;
-        if (stat(legacy[i], &st) == 0 && S_ISDIR(st.st_mode)) {
-            pid_t p = fork();
-            if (p == 0) {
-                int dn = open("/dev/null", O_WRONLY);
-                if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); close(dn); }
-                execl("/bin/cp", "cp", "-a", legacy[i], dst, (char *)NULL);
-                _exit(127);
-            } else if (p > 0) {
-                int wst = 0;
-                waitpid(p, &wst, 0);
-            }
-            break;
+
+    struct stat st0, st1;
+    int has0 = (stat("/.pcsx4all", &st0) == 0 && S_ISDIR(st0.st_mode));
+    int has1 = (stat("/root/.pcsx4all", &st1) == 0 && S_ISDIR(st1.st_mode));
+    if (!has0 && !has1) return;
+    if (has0 && has1) {
+        fprintf(stderr, "arcadia-home: WARNING: both /.pcsx4all and /root/.pcsx4all exist; migrating /.pcsx4all\n");
+        fflush(stderr);
+    }
+    const char *src = has0 ? "/.pcsx4all" : "/root/.pcsx4all";
+
+    /* Remove any stale interrupted .tmp directory before copying */
+    if (access(tmp, F_OK) == 0) {
+        pid_t rp = fork();
+        if (rp == 0) {
+            int dn = open("/dev/null", O_WRONLY);
+            if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); close(dn); }
+            execl("/bin/rm", "rm", "-rf", tmp, (char *)NULL);
+            _exit(127);
+        } else if (rp > 0) {
+            int rst = 0;
+            waitpid(rp, &rst, 0);
+        }
+    }
+
+    int cp_ok = 0;
+    pid_t p = fork();
+    if (p == 0) {
+        int dn = open("/dev/null", O_WRONLY);
+        if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); close(dn); }
+        execl("/bin/cp", "cp", "-a", src, tmp, (char *)NULL);
+        _exit(127);
+    } else if (p > 0) {
+        int wst = 0;
+        if (waitpid(p, &wst, 0) > 0 && WIFEXITED(wst) && WEXITSTATUS(wst) == 0)
+            cp_ok = 1;
+    }
+
+    if (cp_ok) {
+        sync();
+        if (rename(tmp, dst) == 0) {
+            sync();
+            fprintf(stderr, "arcadia-home: migrated PS1 saves %s -> %s\n", src, dst);
+            fflush(stderr);
+            return;
+        }
+        fprintf(stderr, "arcadia-home: WARNING: rename %s -> %s failed: %s\n", tmp, dst, strerror(errno));
+        fflush(stderr);
+    } else {
+        fprintf(stderr, "arcadia-home: WARNING: PS1 save migration %s -> %s failed; will retry next launch\n", src, tmp);
+        fflush(stderr);
+    }
+
+    /* Clean up incomplete .tmp so next launch retries cleanly */
+    if (access(tmp, F_OK) == 0) {
+        pid_t rp = fork();
+        if (rp == 0) {
+            int dn = open("/dev/null", O_WRONLY);
+            if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); close(dn); }
+            execl("/bin/rm", "rm", "-rf", tmp, (char *)NULL);
+            _exit(127);
+        } else if (rp > 0) {
+            int rst = 0;
+            waitpid(rp, &rst, 0);
         }
     }
 }
