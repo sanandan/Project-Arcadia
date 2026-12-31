@@ -26,15 +26,21 @@ All binaries are cross-compiled on macOS Apple Silicon using Project Arcadia's c
   ```
 
 ## 3. `picodrive_libretro.so` (X7 E3100 build)
-- **Upstream base:** `libretro/picodrive` (`eaeea47`)
+- **Upstream base:** `https://github.com/irixxxx/picodrive` @ `eaeea47`
 - **Build command:**
   ```bash
   make -f Makefile.libretro -j8 platform=unix ARCH=mipsel \
-    CC="zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -fomit-frame-pointer -DMIPS_USE_SYNCI" \
-    CXX="zig c++ -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -fomit-frame-pointer -DMIPS_USE_SYNCI" \
+    CC="zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -flto -falign-functions=32 -fomit-frame-pointer -DMIPS_USE_SYNCI -DDRC_SH2" \
+    CXX="zig c++ -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -flto -falign-functions=32 -fomit-frame-pointer -DMIPS_USE_SYNCI -DDRC_SH2" \
     CC_AS="zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2" \
-    AR="zig ar" LDFLAGS="-shared -s -Wl,-Bsymbolic -falign-functions=32"
+    AR="zig ar" LDFLAGS="-shared -s -flto -Wl,-Bsymbolic -falign-functions=32"
   ```
 
 ## 4. `snes9x2005_libretro.so` (X7 E3100 build)
-- Built with `-target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -falign-functions=32` and `lld --symbol-ordering-file=patches/snes9x2005/functions.lld.txt`.
+- **Upstream base:** `https://github.com/X7-Game/snes9x2005` @ `fa75546`
+- **Build command:**
+  ```bash
+  make -j8 platform=unix \
+    CC="zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -falign-functions=32" \
+    LDFLAGS="-shared -s -Wl,--symbol-ordering-file=patches/snes9x2005/functions.lld.txt"
+  ```
