@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime
+import difflib
 import gzip
 import hashlib
 import json
@@ -398,11 +399,95 @@ def save_square_cover(raw_png: bytes, out_path: Path) -> None:
         tmp_in.unlink(missing_ok=True)
 
 
-def fetch_one_cover(job: tuple[str, str, str, Path]) -> tuple[bool, str]:
-    sys_id, repo, stem, out_png = job
-    for cand in build_cover_candidates(stem):
-        enc = urllib.parse.quote(cand, safe="")
-        url = f"https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{enc}.png"
+def normalize_title(name: str) -> str:
+    """Normalize a ROM stem or box-art filename for region-independent matching."""
+    s = name
+    # Strip trailing .png if present
+    if s.lower().endswith(".png"):
+        s = s[:-4]
+    # Strip leading numbering / bracketed prefixes (e.g. "001 - ", "1636 - ", "[GBA]_")
+    s = re.sub(r"^\d+\s*[-_.\s]+\s*", "", s)
+    s = re.sub(r"^\[[^\]]+\][_\s-]*", "", s)
+    # Strip parenthetical/bracketed region/version tags
+    s = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]\s*", " ", s)
+    # Split CamelCase (e.g. "SuperMarioAdvance2" -> "Super Mario Advance 2")
+    s = re.sub(r"([a-z])([A-Z])", r"\1 \2", s)
+    s = re.sub(r"([A-Za-z])(\d)", r"\1 \2", s)
+    # Common ROM naming quirks
+    s = s.replace("Fire Red", "FireRed").replace("Leaf Green", "LeafGreen")
+    s = re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+    return s
+
+
+def region_rank(filename: str) -> int:
+    fl = filename.lower()
+    if "(usa, europe)" in fl or "(world)" in fl:
+        return 0
+    if "(usa)" in fl or "(usa," in fl:
+        return 1
+    if "(europe)" in fl or "(europe," in fl:
+        return 2
+    if "(japan)" in fl:
+        return 3
+    return 4
+
+
+def fetch_system_boxart_index(repo: str) -> dict[str, str]:
+    """Fetch Named_Boxarts index once per system from GitHub git trees API.
+    Returns {normalized_title: best_png_filename}. Falls back to {} on API limit/error.
+    """
+    url = f"https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/master?recursive=1"
+    try:
+        data = json.loads(http_get_text(url, timeout=15))
+    except Exception:
+        return {}
+    by_norm: dict[str, list[str]] = {}
+    for entry in data.get("tree") or []:
+        p = entry.get("path") or ""
+        if p.startswith("Named_Boxarts/") and p.endswith(".png"):
+            fn = p[len("Named_Boxarts/"):]
+            norm = normalize_title(fn)
+            if norm:
+                by_norm.setdefault(norm, []).append(fn)
+    best: dict[str, str] = {}
+    for norm, files in by_norm.items():
+        files.sort(key=lambda f: (region_rank(f), len(f)))
+        best[norm] = files[0]
+    return best
+
+
+def resolve_from_index(stem: str, index: dict[str, str], norm_keys: list[str]) -> str | None:
+    if not index:
+        return None
+    norm = normalize_title(stem)
+    if not norm:
+        return None
+    if norm in index:
+        return index[norm]
+    # Try dropping "version" or trailing numbers/subtitles
+    alt = re.sub(r"\bversion\b", "", norm).strip()
+    alt = re.sub(r"\s+", " ", alt)
+    if alt in index:
+        return index[alt]
+    # Fuzzy match (strict threshold 0.84 to avoid wrong-game boxart)
+    matches = difflib.get_close_matches(norm, norm_keys, n=1, cutoff=0.84)
+    if matches:
+        return index[matches[0]]
+    return None
+
+
+def fetch_one_cover(job: tuple[str, str, str, Path, str | None]) -> tuple[bool, str]:
+    sys_id, repo, stem, out_png, indexed_fn = job
+    urls: list[str] = []
+    if indexed_fn:
+        enc = urllib.parse.quote(indexed_fn, safe="")
+        urls.append(f"https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{enc}")
+    else:
+        for cand in build_cover_candidates(stem):
+            enc = urllib.parse.quote(cand, safe="")
+            urls.append(f"https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{enc}.png")
+
+    for url in urls:
         try:
             data = http_get_bytes(url, timeout=10)
             if len(data) > 1024:
@@ -421,7 +506,7 @@ def cmd_covers(args: argparse.Namespace) -> int:
         sys.exit(f"ERROR: ROMs folder not found: {roms_root}")
 
     want_sys = set(args.systems) if args.systems else set(SYSTEM_REPOS.keys())
-    jobs: list[tuple[str, str, str, Path]] = []
+    jobs: list[tuple[str, str, str, Path, str | None]] = []
     skipped = 0
     for sys_id, repo in SYSTEM_REPOS.items():
         if sys_id not in want_sys:
@@ -431,6 +516,7 @@ def cmd_covers(args: argparse.Namespace) -> int:
             continue
         cdir = covers_root / sys_id
         cdir.mkdir(parents=True, exist_ok=True)
+        missing_roms = []
         for rf in sorted(sdir.iterdir()):
             if not rf.is_file() or rf.suffix.lower() not in ROM_EXTS:
                 continue
@@ -438,7 +524,16 @@ def cmd_covers(args: argparse.Namespace) -> int:
             if out_png.is_file():
                 skipped += 1
                 continue
-            jobs.append((sys_id, repo, rf.stem, out_png))
+            missing_roms.append((rf.stem, out_png))
+        if not missing_roms:
+            continue
+        idx = fetch_system_boxart_index(repo)
+        norm_keys = list(idx.keys())
+        if idx:
+            print(f"[Arcadia Covers] Indexed {len(idx):,} {sys_id} titles from Libretro Thumbnails.")
+        for stem, out_png in missing_roms:
+            matched_fn = resolve_from_index(stem, idx, norm_keys)
+            jobs.append((sys_id, repo, stem, out_png, matched_fn))
 
     total = len(jobs)
     print(f"[Arcadia Covers] {total} missing cover(s), {skipped} already cached ({args.threads} workers).")
