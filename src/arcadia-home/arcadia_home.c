@@ -22,6 +22,7 @@
 #include <linux/fb.h>
 #include <linux/input.h>
 #include <math.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -383,7 +384,12 @@ static void blit_rgba(int x, int y, const uint8_t *rgba, int w, int h) {
 static uint8_t g_fb[SCR_W * SCR_H * 4];
 static uint16_t g_fb16[SCR_W * SCR_H]; /* Fast native RGB565 copy for 16bpp /dev/fb0! */
 static int g_need_full_redraw = 1;
+static int g_scroll_animating = 0;
 static float g_fade_in_t = 0.0f;
+
+#define MAX_COVER_CACHE 32 /* ~2.2 MB max on 128 MB RAM (evicts LRU tiles cleanly) */
+static uint32_t g_cover_lru_tick = 0;
+static int g_cover_loaded_cnt = 0;
 
 typedef struct {
     char path[256];
@@ -395,6 +401,7 @@ typedef struct {
     uint32_t playtime_sec;
     uint8_t *cover; /* TILE_SZ*TILE_SZ*3 RGB */
     int cover_tried;
+    uint32_t cover_lru;
     Color glow[4]; /* TL, TR, BL, BR sampled ambilight colors */
     int glow_ready;
 } GameEntry;
@@ -2927,13 +2934,64 @@ static void draw_dock_glow_halo(int cx, int cy, int r, Color gc, int focused) {
     }
 }
 
+static void evict_one_cover_lru(void) {
+    int victim = -1;
+    uint32_t oldest = UINT32_MAX;
+    for (int i = 0; i < g_game_count; i++) {
+        if (g_games[i].cover && g_games[i].cover_lru < oldest) {
+            oldest = g_games[i].cover_lru;
+            victim = i;
+        }
+    }
+    if (victim >= 0) {
+        free(g_games[victim].cover);
+        g_games[victim].cover = NULL;
+        g_games[victim].cover_tried = 0;
+        g_games[victim].cover_lru = 0;
+        if (g_cover_loaded_cnt > 0) g_cover_loaded_cnt--;
+    }
+}
+
+static void release_ui_caches_for_emu(void) {
+    for (int i = 0; i < g_game_count; i++) {
+        if (g_games[i].cover) {
+            free(g_games[i].cover);
+            g_games[i].cover = NULL;
+            g_games[i].cover_tried = 0;
+            g_games[i].cover_lru = 0;
+        }
+    }
+    g_cover_loaded_cnt = 0;
+    free(g_wallpaper_img);
+    g_wallpaper_img = NULL;
+    for (int i = 0; i < g_cf_count; i++) {
+        free(g_cf_cache[i].rgb);
+        g_cf_cache[i].rgb = NULL;
+        g_cf_cache[i].media_idx = -1;
+    }
+    g_cf_count = 0;
+}
+
 static void ensure_cover(GameEntry *g) {
+    if (g->cover) {
+        g->cover_lru = ++g_cover_lru_tick;
+        return;
+    }
     if (g->cover_tried) return;
+    while (g_cover_loaded_cnt >= MAX_COVER_CACHE) {
+        int prev = g_cover_loaded_cnt;
+        evict_one_cover_lru();
+        if (g_cover_loaded_cnt >= prev) break;
+    }
     g->cover_tried = 1;
     char path[320];
     snprintf(path, sizeof path, "/sdcard/nzeus/games/covers/%s/%s.png", CONSOLES[g->console_idx].id, g->stem);
     g->cover = load_cover_scaled(path, TILE_SZ, TILE_SZ);
-    compute_cover_glow(g);
+    if (g->cover) {
+        g->cover_lru = ++g_cover_lru_tick;
+        g_cover_loaded_cnt++;
+    }
+    if (!g->glow_ready) compute_cover_glow(g);
 }
 
 static void add_demo_games(const char *cover_base) {
@@ -3595,6 +3653,7 @@ static void update_status(uint64_t cur_ms) {
         }
         closedir(d);
     }
+    g_need_full_redraw = 1;
 }
 
 /* ---------- Crisp Switch Vector Icons ---------- */
@@ -3865,8 +3924,13 @@ static void render_home(const Theme *th) {
     float target_x = (float)(g_sel_game * (TILE_SZ + TILE_GAP));
     if (target_x < 0) target_x = 0;
     float diff = target_x - g_scroll_x;
-    if (fabsf(diff) < 1.0f) g_scroll_x = target_x;
-    else g_scroll_x += diff * 0.40f;
+    if (fabsf(diff) < 1.0f) {
+        g_scroll_x = target_x;
+        g_scroll_animating = 0;
+    } else {
+        g_scroll_x += diff * 0.40f;
+        g_scroll_animating = 1;
+    }
 
     int start_x = 38 - (int)g_scroll_x;
     if (g_filtered_count == 0) {
@@ -6723,6 +6787,30 @@ static void backlight_off_all(void) {
     write_str_file("/sys/class/backlight/r36s-avp/brightness", "0\n");
 }
 
+static void do_power_action(int is_reboot) {
+    save_config();
+    music_stop();
+    const char *mtp = find_arcadia_script("arcadia-usbmtp.sh", "/usr/local/lib/nzeus/usbmtp/usb-mtp.sh");
+    if (mtp && access(mtp, R_OK) == 0) {
+        pid_t p = fork();
+        if (p == 0) {
+            int dn = open("/dev/null", O_WRONLY);
+            if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); close(dn); }
+            execl("/bin/sh", "sh", mtp, "off", (char *)NULL);
+            _exit(127);
+        } else if (p > 0) {
+            int st = 0;
+            waitpid(p, &st, 0);
+        }
+    }
+    sync();
+    const char *cmd = is_reboot ? "/sbin/reboot" : "/sbin/poweroff";
+    if (access(cmd, X_OK) == 0) {
+        execl(cmd, cmd, (char *)NULL);
+    }
+    reboot(is_reboot ? RB_AUTOBOOT : RB_POWER_OFF);
+}
+
 static void enter_real_sleep(void) {
     /* Debounce so wake press never immediately re-triggers sleep */
     if (g_last_wake_ms != 0 && now_ms() - g_last_wake_ms < 600) return;
@@ -6754,8 +6842,7 @@ static void enter_real_sleep(void) {
                 }
             }
             if (g_sleep_off_min > 0 && now_ms() - sleep_start >= (uint64_t)g_sleep_off_min * 60000ULL) {
-                sync();
-                reboot(RB_POWER_OFF);
+                do_power_action(0);
             }
             usleep(60000);
         }
@@ -6969,7 +7056,7 @@ static void write_ppm(const char *path) {
     fclose(f);
 }
 
-static uint32_t g_fb32_buf[SCR_W * SCR_H];
+static uint32_t *g_fb32_buf = NULL; /* Allocated lazily only on 32bpp displays (saves 1.23 MB on 16bpp E3100) */
 static int g_fb_vsync_ok = 1;
 
 static void present_fb(void) {
@@ -6981,6 +7068,10 @@ static void present_fb(void) {
         if (ioctl(g_fbfd, FBIO_WAITFORVSYNC, &zero) != 0) g_fb_vsync_ok = 0;
     }
     if (g_fb_bpp == 32) {
+        if (!g_fb32_buf) {
+            g_fb32_buf = (uint32_t *)malloc((size_t)SCR_W * (size_t)SCR_H * sizeof(uint32_t));
+            if (!g_fb32_buf) return;
+        }
         /* Convert into RAM backbuffer first, then memcpy to /dev/fb0 in one tight burst (prevents tearing!) */
         for (int y = 0; y < ch; y++) {
             uint32_t *dst = g_fb32_buf + y * SCR_W;
@@ -7140,6 +7231,9 @@ static void launch_game_path(const char *path, int cidx) {
         slot_stat_dir(cid, path, g_active_slot, &ex, &by, &ht, &imp);
         if (imp) slot_load_to_savedir(cid, path, g_active_slot);
     }
+
+    /* Reclaim cover/wallpaper/CoverFlow RAM before launching emulator on 128 MB E3100 */
+    release_ui_caches_for_emu();
 
     pid_t pid = fork();
     if (pid == 0) {
@@ -7332,6 +7426,7 @@ game_done:
         rebuild_filter();
     }
     snprintf(g_active_game_title, sizeof g_active_game_title, "Screenshots");
+    if (g_wallpaper_mode == 2 && g_wallpaper_path[0]) load_wallpaper(g_wallpaper_path);
     g_a_held = 0;
     g_a_long_fired = 0;
     g_fade_in_t = 1.0f; /* Smooth fade back into HOME screen */
@@ -7367,11 +7462,9 @@ static void exec_confirm(void) {
         run_usb_cmd_async(ucmd, "Switching to USB Host (OTG)...");
         g_usb_host_mode = 1;
     } else if (act == 2) {
-        sync();
-        reboot(RB_AUTOBOOT);
+        do_power_action(1);
     } else if (act == 3) {
-        sync();
-        reboot(RB_POWER_OFF);
+        do_power_action(0);
     } else if (act == 4) {
         exit(0);
     } else if (act == 5) {
@@ -7637,7 +7730,7 @@ static void handle_key_ex(int code, int down, int is_repeat) {
         if (!down) return;
         if (code == KEY_LEFTALT) { g_slide_pos = 0.0f; g_slide_right_key = 0; g_slide_right_axis = 0; g_screen = g_prev_screen; }
         else if (code == KEY_LEFTCTRL) { g_slide_pos = 0.0f; g_screen = g_prev_screen; enter_real_sleep(); }
-        else if (code == KEY_LEFTSHIFT) { sync(); reboot(RB_AUTOBOOT); }
+        else if (code == KEY_LEFTSHIFT) { do_power_action(1); }
         return;
     }
     if (code == KEY_LEFTCTRL) { /* A */
@@ -7804,8 +7897,8 @@ static void handle_key_ex(int code, int down, int is_repeat) {
                     }
                 } else if (g_screen == SCR_POWER) {
                     if (g_power_sel == 0) exit(0);
-                    else if (g_power_sel == 1) { sync(); reboot(RB_AUTOBOOT); }
-                    else if (g_power_sel == 2) { sync(); reboot(RB_POWER_OFF); }
+                    else if (g_power_sel == 1) do_power_action(1);
+                    else if (g_power_sel == 2) do_power_action(0);
                     else set_screen(SCR_HOME);
                 } else if (g_screen == SCR_ALBUM) {
                     if (g_album_menu && g_album_count > 0) {
@@ -8741,10 +8834,8 @@ int main(int argc, char **argv) {
                 g_slide_pos += dt * 1.45f;
                 if (g_slide_pos >= 1.0f) {
                     g_slide_pos = 1.0f;
-                    save_config();
                     fade_to_black(6);
-                    sync();
-                    reboot(RB_POWER_OFF);
+                    do_power_action(0);
                 }
             } else if (g_slide_pos > 0.0f) {
                 g_slide_pos -= dt * 3.8f;
@@ -8758,15 +8849,43 @@ int main(int argc, char **argv) {
             usleep(35000);
             continue;
         }
-        render_frame(active_theme());
-        if (g_fade_in_t > 0.01f)
-            fill_rect(0, 0, SCR_W, SCR_H, (Color){10, 10, 12}, (uint8_t)(g_fade_in_t * 255.0f));
-        present_fb();
-        g_need_full_redraw = 0;
+        int animating = (g_app_anim < 1.0f || g_filter_fade > 0.0f || g_toast_t > 0.0f ||
+                         g_vol_hud_t > 0.0f || g_bri_hud_t > 0.0f || g_flash_t > 0.0f ||
+                         g_charge_anim_t > 0.0f || g_fade_in_t > 0.0f ||
+                         g_music_seek_badge_t > 0.0f || g_scroll_animating ||
+                         g_screen == SCR_SLIDE_POWER ||
+                         (g_screen == SCR_CONTROLLER && g_deck_flash_t > 0.0f) ||
+                         (g_screen == SCR_MEDIA && g_media_tab == 1 && g_music_pid > 0 && !g_music_paused));
 
-        /* Exact 60 FPS frame pacing (sleep ONLY remaining budget, never blind 16ms!) */
-        uint64_t elapsed = now_ms() - frame_start;
-        if (elapsed < 16) usleep((useconds_t)((16 - elapsed) * 1000));
+        if (g_need_full_redraw || animating) {
+            render_frame(active_theme());
+            if (g_fade_in_t > 0.01f)
+                fill_rect(0, 0, SCR_W, SCR_H, (Color){10, 10, 12}, (uint8_t)(g_fade_in_t * 255.0f));
+            present_fb();
+            g_need_full_redraw = 0;
+        }
+
+        /* Active animations: exact 60 FPS pacing. Idle: event-driven poll() sleep (~0% CPU!). */
+        if (animating || g_scroll_animating) {
+            uint64_t elapsed = now_ms() - frame_start;
+            if (elapsed < 16) usleep((useconds_t)((16 - elapsed) * 1000));
+        } else {
+            int held_wait = (g_rep_key || g_pwr_held || g_a_held || g_x_held || g_fn_held ||
+                             g_music_tilt_dir != 0 || g_music_seek_key_held ||
+                             g_screen == SCR_CONTROLLER);
+            int timeout_ms = held_wait ? 35 : 100;
+            if (g_ev_n > 0) {
+                struct pollfd pfds[8];
+                int n = g_ev_n < 8 ? g_ev_n : 8;
+                for (int i = 0; i < n; i++) {
+                    pfds[i].fd = g_ev_fds[i];
+                    pfds[i].events = POLLIN;
+                }
+                poll(pfds, (nfds_t)n, timeout_ms);
+            } else {
+                usleep((useconds_t)timeout_ms * 1000u);
+            }
+        }
     }
     return 0;
 }

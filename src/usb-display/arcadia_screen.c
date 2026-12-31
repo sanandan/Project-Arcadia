@@ -225,7 +225,9 @@ int main(int argc, char **argv) {
     int sel = 0, st = 0, b_pressed = 0;
 
     uint8_t *pay = (uint8_t *)malloc(MAX_PAYLOAD);
-    uint16_t *rgb = (uint16_t *)malloc(1280 * 960 * 2);
+    size_t rgb_cap = (size_t)vi.xres * (size_t)vi.yres;
+    if (rgb_cap == 0 || rgb_cap > 1280u * 960u) rgb_cap = 640u * 480u;
+    uint16_t *rgb = (uint16_t *)malloc(rgb_cap * sizeof(uint16_t));
     if (!pay || !rgb) {
         free(pay); free(rgb);
         close(srv); munmap(fb, fb_sz); close(fbfd);
@@ -274,7 +276,14 @@ int main(int argc, char **argv) {
             if (recv_exact(cli, pay, len) != 0) break;
 
             if (is_rle) {
-                if (decode_arcz(pay, len, rgb, (size_t)w * (size_t)h) == 0)
+                size_t need_px = (size_t)w * (size_t)h;
+                if (need_px > rgb_cap) {
+                    uint16_t *grown = (uint16_t *)realloc(rgb, need_px * sizeof(uint16_t));
+                    if (!grown) break;
+                    rgb = grown;
+                    rgb_cap = need_px;
+                }
+                if (decode_arcz(pay, len, rgb, need_px) == 0)
                     blit_rgb565_to_fb(fb, &fi, &vi, rgb, w, h);
             } else {
                 if (len == (uint32_t)w * (uint32_t)h * 2u)
