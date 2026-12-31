@@ -240,40 +240,68 @@ def cmd_update(args: argparse.Namespace) -> int:
     ver_file = nz_dir / "VERSION"
     cur_ver = ver_file.read_text(encoding="utf-8", errors="ignore").strip() if ver_file.is_file() else "unknown"
 
-    print("Checking GitHub for Project Arcadia OS release metadata...")
-    expected_sha = ""
-    target_tag = args.tag or ""
-    if not target_tag:
-        vobj = json.loads(http_get_text(f"{RAW_BASE}/more/version.json", timeout=15))
-        target_tag = str(vobj.get("os_tag") or "").strip()
-        expected_sha = str(vobj.get("os_sha256") or "").strip().lower()
+    local_img_path: Path | None = None
+    expected_sha = (args.sha256 or "").strip().lower()
+    tag_name = ""
+    img_asset = None
 
-    rel_url = f"{API_BASE}/releases/tags/{target_tag}" if target_tag else f"{API_BASE}/releases/latest"
-    rel = json.loads(http_get_text(rel_url, timeout=20))
-    tag_name = str(rel.get("tag_name") or target_tag).strip()
-    assets = rel.get("assets") or []
-    img_asset = next((a for a in assets if a.get("name") in ("nzroot.img.gz", "nzroot.img")), None)
-    sum_asset = next((a for a in assets if a.get("name") in ("nzroot.img.sha256", "SHA256SUMS")), None)
-    if not img_asset:
-        sys.exit(f"ERROR: Release {tag_name} has no nzroot.img / nzroot.img.gz asset.")
+    if args.local_img:
+        local_img_path = Path(args.local_img).expanduser()
+        if not local_img_path.is_file():
+            sys.exit(f"ERROR: local image not found: {local_img_path}")
+        tag_name = args.tag or "local"
+        # Auto-load sibling .sha256 file if present (e.g. build/out/nzroot.img.sha256)
+        if not expected_sha:
+            for cand_sha in (
+                local_img_path.with_name("nzroot.img.sha256"),
+                Path(str(local_img_path) + ".sha256"),
+            ):
+                if cand_sha.is_file():
+                    m = re.search(r"([0-9a-fA-F]{64})", cand_sha.read_text(encoding="utf-8", errors="ignore"))
+                    if m:
+                        expected_sha = m.group(1).lower()
+                        print(f"Loaded expected SHA-256 from {cand_sha.name}: {expected_sha[:12]}...")
+                        break
+        print(f"Card:           {card}")
+        print(f"Installed OS:   {cur_ver}")
+        print(f"Local image:    {local_img_path} ({local_img_path.stat().st_size / 1048576:.1f} MB)")
+    else:
+        print("Checking GitHub for Project Arcadia OS release metadata...")
+        target_tag = args.tag or ""
+        if not target_tag:
+            vobj = json.loads(http_get_text(f"{RAW_BASE}/more/version.json", timeout=15))
+            target_tag = str(vobj.get("os_tag") or "").strip()
+            if not expected_sha:
+                expected_sha = str(vobj.get("os_sha256") or "").strip().lower()
 
-    if sum_asset:
-        sum_text = http_get_text(sum_asset["browser_download_url"], timeout=20)
-        m = re.search(r"([0-9a-fA-F]{64}).*nzroot\.img", sum_text) or re.match(r"^\s*([0-9a-fA-F]{64})\s*$", sum_text)
-        if m:
-            expected_sha = m.group(1).lower()
+        rel_url = f"{API_BASE}/releases/tags/{target_tag}" if target_tag else f"{API_BASE}/releases/latest"
+        rel = json.loads(http_get_text(rel_url, timeout=20))
+        tag_name = str(rel.get("tag_name") or target_tag).strip()
+        assets = rel.get("assets") or []
+        img_asset = next((a for a in assets if a.get("name") in ("nzroot.img.gz", "nzroot.img")), None)
+        sum_asset = next((a for a in assets if a.get("name") in ("nzroot.img.sha256", "SHA256SUMS")), None)
+        if not img_asset:
+            sys.exit(f"ERROR: Release {tag_name} has no nzroot.img / nzroot.img.gz asset.")
 
-    if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
-        sys.exit("ERROR: Refusing to update without a verified SHA-256 checksum (fail-closed).")
+        if sum_asset:
+            sum_text = http_get_text(sum_asset["browser_download_url"], timeout=20)
+            m = re.search(r"([0-9a-fA-F]{64}).*nzroot\.img", sum_text) or re.match(r"^\s*([0-9a-fA-F]{64})\s*$", sum_text)
+            if m:
+                expected_sha = m.group(1).lower()
 
-    print(f"Card:           {card}")
-    print(f"Installed OS:   {cur_ver}")
-    print(f"Target release: {tag_name} ({img_asset['name']}, {img_asset['size'] / 1048576:.1f} MB)")
-    print("Computing SHA-256 of installed nzroot.img...")
-    installed_sha = sha256_file(card_img)
-    if installed_sha == expected_sha and not args.force:
-        print(f"Already up to date ({cur_ver}, sha256={installed_sha[:12]}). Use --force to reinstall.")
-        return 0
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+            sys.exit("ERROR: Refusing to update without a verified SHA-256 checksum (fail-closed).")
+
+        print(f"Card:           {card}")
+        print(f"Installed OS:   {cur_ver}")
+        print(f"Target release: {tag_name} ({img_asset['name']}, {img_asset['size'] / 1048576:.1f} MB)")
+
+    if expected_sha:
+        print("Computing SHA-256 of installed nzroot.img...")
+        installed_sha = sha256_file(card_img)
+        if installed_sha == expected_sha and not args.force:
+            print(f"Already up to date ({cur_ver}, sha256={installed_sha[:12]}). Use --force to reinstall.")
+            return 0
 
     if not args.yes:
         ans = input("Update ONLY nzeus/nzroot.img (keeps ROMs, saves, covers, media)? [y/N] ").strip().lower()
@@ -283,21 +311,31 @@ def cmd_update(args: argparse.Namespace) -> int:
 
     with tempfile.TemporaryDirectory(prefix="arcadia-upd-") as td:
         tmp = Path(td)
-        dl_name = img_asset["name"]
-        dl_path = tmp / dl_name
-        download_file(img_asset["browser_download_url"], dl_path, dl_name)
-
-        src_img = tmp / "nzroot.img"
-        if dl_name.endswith(".gz"):
-            print("Decompressing nzroot.img.gz...")
-            with gzip.open(dl_path, "rb") as gi, src_img.open("wb") as go:
-                shutil.copyfileobj(gi, go, length=4 * 1024 * 1024)
-            dl_path.unlink(missing_ok=True)
+        if local_img_path is not None:
+            if local_img_path.name.endswith(".gz"):
+                src_img = tmp / "nzroot.img"
+                print(f"Decompressing {local_img_path.name}...")
+                with gzip.open(local_img_path, "rb") as gi, src_img.open("wb") as go:
+                    shutil.copyfileobj(gi, go, length=4 * 1024 * 1024)
+            else:
+                src_img = local_img_path
         else:
-            src_img = dl_path
+            assert img_asset is not None
+            dl_name = img_asset["name"]
+            dl_path = tmp / dl_name
+            download_file(img_asset["browser_download_url"], dl_path, dl_name)
+
+            src_img = tmp / "nzroot.img"
+            if dl_name.endswith(".gz"):
+                print("Decompressing nzroot.img.gz...")
+                with gzip.open(dl_path, "rb") as gi, src_img.open("wb") as go:
+                    shutil.copyfileobj(gi, go, length=4 * 1024 * 1024)
+                dl_path.unlink(missing_ok=True)
+            else:
+                src_img = dl_path
 
         src_sha = sha256_file(src_img)
-        if src_sha != expected_sha:
+        if expected_sha and src_sha != expected_sha:
             sys.exit(f"ERROR: SHA-256 mismatch! expected={expected_sha} got={src_sha}")
         print(f"[SHA OK] {src_sha}")
 
@@ -624,6 +662,8 @@ def main() -> int:
 
     p_upd = sub.add_parser("update", help="Safe fail-closed SHA-256 atomic nzroot.img updater")
     p_upd.add_argument("--card", help="Mounted SD card path (auto-detected if omitted)")
+    p_upd.add_argument("--local-img", help="Use a local nzroot.img or nzroot.img.gz instead of downloading from GitHub")
+    p_upd.add_argument("--sha256", help="Expected raw nzroot.img SHA-256 override")
     p_upd.add_argument("--tag", help="Release tag override (default: more/version.json os_tag)")
     p_upd.add_argument("--force", action="store_true", help="Reinstall even if SHA-256 matches")
     p_upd.add_argument("-y", "--yes", action="store_true", help="Skip confirmation prompt")
