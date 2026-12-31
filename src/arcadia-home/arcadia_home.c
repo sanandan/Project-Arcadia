@@ -7357,7 +7357,7 @@ static void fade_to_black(int steps) {
         uint8_t a = (uint8_t)((f * 255) / steps);
         fill_rect(0, 0, SCR_W, SCR_H, (Color){10, 10, 12}, (uint8_t)(a / 2 + 24));
         present_fb();
-        usleep(16000);
+        usleep(10000);
     }
     fill_screen((Color){10, 10, 12});
     present_fb();
@@ -7544,7 +7544,7 @@ static void launch_game_path(const char *path, int cidx) {
         }
     }
 
-    fade_to_black(8);
+    fade_to_black(3);
     const char *emu_bin = "/data/nzeus/deck/nzeus/games/nzeus-emulators/nzeus-emulators";
     const char *pcsx_bin = "/data/nzeus/deck/nzeus/games/nzeus-pcsx/nzeus-pcsx";
     char save_dir[256];
