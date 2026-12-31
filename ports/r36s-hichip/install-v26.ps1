@@ -3,7 +3,7 @@
 # V2.6 uses:
 #   - Normal OPEN (unscrambled) FAT32 MBR (never scrambles sector 0!)
 #   - Plain unwrapped uImage files: cubegm\vmlinux.uImage + cubegm\avp.uImage
-#   - Same nzeus\nzroot.img (v2.1.5) & nzeus\nzdata.img (v2.0) as V2.7
+#   - Same nzeus\nzroot.img (v2.2) & nzeus\nzdata.img (v2.0) as V2.7
 #   - Your V2.6 stock card's own cubegm\Bubbles.scr (read-only, stock card untouched)
 #
 # Usage:
@@ -19,16 +19,14 @@ $ErrorActionPreference = "Stop"
 
 $Repo = "mehuljain866/Project-Arcadia"
 $BootV26Url = "https://github.com/$Repo/releases/download/boot-v2.6-v2.1.5"
-$RootGzUrl  = "https://github.com/$Repo/releases/download/v2.1.5/nzroot.img.gz"
+$OsTag      = "v2.2"
+$RootGzUrl  = "https://github.com/$Repo/releases/download/$OsTag/nzroot.img.gz"
 $DataUrl    = "https://github.com/$Repo/releases/download/v2.0/nzdata.img"
 $LogoUrl    = "https://github.com/$Repo/releases/download/boot-v2.1.5/xgame-logo.bmp"
-$VerUrl     = "https://github.com/$Repo/releases/download/boot-v2.1.5/VERSION"
 
-$ExpRootGzSha = "3946142c18610578636f0e7c38a38ed602ed3dcef310647e677bb1bb57fe6ffa"
-$ExpRootSha   = "5340410bafad556c29a01bf30c7170a6fcf3b08a1ebd77bb500ba00f0c73aad3"
+$ExpRootSha   = "4782013b0d12d8f71afa4c364ae8ef30a41f063fb7b93228902ddb4f6efc8d03"
 $ExpDataSha   = "d23a49458046f79661527e317b8378d2e0335299644125eff6ec633dd384f0e4"
 $ExpLogoSha   = "7c5ea403a7fe29259c7298caaa6bf8bfd0a951f6bd98853c0300eaa3be8d3d2d"
-$ExpVerSha    = "3a77df4590478c29555f95643f180260ad36d462dc2be4a5cc5eafde418ed494"
 
 function Get-Sha([string]$p) { return (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLower() }
 
@@ -149,7 +147,7 @@ Download-File "$BootV26Url/SHA256SUMS"     $sumsTxt
 Download-File "$BootV26Url/vmlinux.uImage" $vmlinux
 Download-File "$BootV26Url/avp.uImage"     $avp
 Download-File $LogoUrl                     $logo
-Download-File $VerUrl                      $ver
+[IO.File]::WriteAllText($ver, "$OsTag`n")
 
 if (-not (Test-UImageMagic $vmlinux)) { throw "vmlinux.uImage does not have plain uImage magic (27 05 19 56)!" }
 if (-not (Test-UImageMagic $avp))     { throw "avp.uImage does not have plain uImage magic (27 05 19 56)!" }
@@ -165,11 +163,9 @@ foreach ($fn in @("vmlinux.uImage", "avp.uImage")) {
     Write-Host "[SHA OK] $fn"
 }
 if ((Get-Sha $logo) -ne $ExpLogoSha) { throw "SHA-256 mismatch for xgame-logo.bmp!" }
-if ((Get-Sha $ver)  -ne $ExpVerSha)  { throw "SHA-256 mismatch for VERSION!" }
 
 if (-not (Test-Path -LiteralPath $rootImg) -or (Get-Sha $rootImg) -ne $ExpRootSha) {
     Download-File $RootGzUrl $rootGz
-    if ((Get-Sha $rootGz) -ne $ExpRootGzSha) { throw "SHA-256 mismatch for nzroot.img.gz!" }
     Expand-Gzip $rootGz $rootImg
     if ((Get-Sha $rootImg) -ne $ExpRootSha) { throw "SHA-256 mismatch for extracted nzroot.img!" }
 }

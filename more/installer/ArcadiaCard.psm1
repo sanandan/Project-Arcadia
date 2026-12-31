@@ -254,7 +254,8 @@ function Close-R36sCard([int]$Number = -1, [string]$DiskImage) {
             $parts = @(Get-Partition -DiskNumber $Number -ErrorAction SilentlyContinue)
             foreach ($part in $parts) {
                 if ($part.DriveLetter -and $part.DriveLetter -ne [char]0) {
-                    if (Test-Path -LiteralPath "$($part.DriveLetter):\nzeus\v26-card") {
+                    if ((Test-Path -LiteralPath "$($part.DriveLetter):\nzeus\v26-card") -or
+                        (Test-PlainUImageMagic "$($part.DriveLetter):\cubegm\vmlinux.uImage")) {
                         $isV26OpenCard = $true
                     }
                 }
@@ -292,10 +293,25 @@ function Close-R36sCard([int]$Number = -1, [string]$DiskImage) {
             }
         }
         if ($isV26OpenCard) {
-            Write-Host "[V2.6] Open-MBR card detected (nzeus\v26-card) — flushed cache, leaving MBR unscrambled."
+            Write-Host "[V2.6/Unlocked] Open-MBR card detected — flushed cache, leaving MBR unscrambled."
             return
         }
         $size = if ($DiskImage) { (Get-Item $DiskImage).Length } else { [long](Get-Disk -Number $Number).Size }
+        # Extra guard: never scramble an open card whose MBR lacks the protected V2.7 scramble flag (86 28)
+        if ((Get-R36sState $path $size) -eq "open") {
+            $fsChk = if ($path -like "\\.\PhysicalDrive*") {
+                [NzeusNative.DiskIo]::OpenPhysicalRead($path)
+            } else {
+                [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            }
+            try {
+                $s0Chk = Read-At $fsChk 0 512
+                if ($s0Chk[444] -ne 0x86 -or $s0Chk[445] -ne 0x28) {
+                    Write-Host "[V2.6/Unlocked] Open-MBR card lacks protected scramble flag (86 28) — leaving MBR unscrambled."
+                    return
+                }
+            } finally { $fsChk.Close() }
+        }
         Set-R36sState $path $size "closed"
     } finally {
         foreach ($h in $volHandles) { try { $h.Dispose() } catch { } }
@@ -729,11 +745,11 @@ function Install-ArcadiaFiles([string]$Root, [string]$Release, [long]$FreeBytes 
         }
     } elseif (-not (Test-Path (Join-Path $Root "cubegm\advapi32.dll")) -or -not (Test-Path (Join-Path $Root "cubegm\Bubbles.scr"))) {
         if (Test-PlainUImageMagic (Join-Path $Root "cubegm\vmlinux.uImage")) {
-            throw "This looks like an R36SX V2.6 card (plain unencrypted vmlinux.uImage). Project Arcadia's current HiChip v2.1.5 kernel is ChaCha20-wrapped for the V2.7 protected bootloader and is not yet built for V2.6. Nothing was changed."
+            throw "This looks like an R36SX V2.6 / unlocked HiChip card (plain unencrypted vmlinux.uImage). Use ports\r36s-hichip\install-v26.bat instead of the V2.7 ChaCha20 installer. Nothing was changed."
         }
         throw "This drive is not an R36S card (no cubegm\advapi32.dll and cubegm\Bubbles.scr). Nothing was changed."
     } elseif ((Test-PlainUImageMagic (Join-Path $Root "cubegm\advapi32.dll")) -or (Test-PlainUImageMagic (Join-Path $Root "cubegm\vmlinux.uImage"))) {
-        throw "This looks like an R36SX V2.6 card (plain unencrypted uImage kernel). Project Arcadia's current HiChip v2.1.5 kernel is ChaCha20-wrapped for the V2.7 protected bootloader and is not yet built for V2.6. Nothing was changed."
+        throw "This looks like an R36SX V2.6 / unlocked HiChip card (plain unencrypted uImage kernel). Use ports\r36s-hichip\install-v26.bat instead of the V2.7 ChaCha20 installer. Nothing was changed."
     }
     if ($FreeBytes -lt 0) { $FreeBytes = Get-FreeBytes $Root }
     # half copies from an earlier run that was cut off: their space comes back
