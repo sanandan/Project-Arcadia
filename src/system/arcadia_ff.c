@@ -76,6 +76,103 @@ static uint32_t g_pcm_bytes_per_sample = 2;
 static double g_pcm_accum = 0.0;
 static uint8_t g_pcm_tmp[32768];
 
+/* Optional QA telemetry (zero overhead when ARCADIA_QA_LOG is unset) */
+#define QA_HIST_BUCKETS 128 /* 0.5 ms per bucket -> 0..64 ms+ */
+static int g_qa_enabled = 0;
+static char g_qa_path[256] = "";
+static uint64_t g_qa_first_pan_ns = 0;
+static uint64_t g_qa_last_pan_ns = 0;
+static uint64_t g_qa_last_flush_ns = 0;
+static uint64_t g_qa_frames = 0;
+static uint32_t g_qa_dt_min_us = 0xFFFFFFFFu;
+static uint32_t g_qa_dt_max_us = 0;
+static uint32_t g_qa_hist[QA_HIST_BUCKETS];
+static uint64_t g_qa_pcm_writes = 0;
+static uint64_t g_qa_pcm_xruns = 0;
+
+static double qa_percentile_ms(double pct) {
+    uint64_t total = (g_qa_frames > 1) ? (g_qa_frames - 1) : 0;
+    if (total == 0) return 0.0;
+    uint64_t target = (uint64_t)((double)total * pct);
+    if (target < 1) target = 1;
+    uint64_t acc = 0;
+    for (int i = 0; i < QA_HIST_BUCKETS; i++) {
+        acc += g_qa_hist[i];
+        if (acc >= target) return (double)(i + 1) * 0.5;
+    }
+    return (double)QA_HIST_BUCKETS * 0.5;
+}
+
+typedef struct {
+    char path[256];
+    uint64_t frames;
+    double elapsed_s, fps, min_ms, p50, p95, p99, max_ms;
+    uint64_t pcm_writes, pcm_xruns;
+    uint32_t fb_w, fb_h, fb_bpp;
+} QaSnap;
+
+static void qa_snapshot_locked(QaSnap *s) {
+    memcpy(s->path, g_qa_path, sizeof s->path);
+    s->frames = g_qa_frames;
+    s->elapsed_s = 0.0;
+    if (g_qa_frames > 1 && g_qa_last_pan_ns > g_qa_first_pan_ns) {
+        s->elapsed_s = (double)(g_qa_last_pan_ns - g_qa_first_pan_ns) / 1e9;
+    }
+    s->fps = (s->elapsed_s > 0.001) ? ((double)(g_qa_frames - 1) / s->elapsed_s) : 0.0;
+    s->min_ms = (g_qa_dt_min_us == 0xFFFFFFFFu) ? 0.0 : ((double)g_qa_dt_min_us / 1000.0);
+    s->p50 = qa_percentile_ms(0.50);
+    s->p95 = qa_percentile_ms(0.95);
+    s->p99 = qa_percentile_ms(0.99);
+    s->max_ms = (double)g_qa_dt_max_us / 1000.0;
+    s->pcm_writes = g_qa_pcm_writes;
+    s->pcm_xruns = g_qa_pcm_xruns;
+    s->fb_w = g_fb_w;
+    s->fb_h = g_fb_h;
+    s->fb_bpp = g_fb_bpp;
+}
+
+static void qa_write_snap(const QaSnap *s) {
+    if (!s->path[0] || !real_open || !real_close) return;
+    char tmp[300], buf[512];
+    snprintf(tmp, sizeof tmp, "%s.tmp", s->path);
+    int n = snprintf(buf, sizeof buf,
+            "{\"frames\":%llu,\"elapsed_s\":%.3f,\"fps\":%.2f,"
+            "\"dt_ms\":{\"min\":%.2f,\"p50\":%.1f,\"p95\":%.1f,\"p99\":%.1f,\"max\":%.2f},"
+            "\"pcm_writes\":%llu,\"pcm_xruns\":%llu,"
+            "\"fb_w\":%u,\"fb_h\":%u,\"fb_bpp\":%u}\n",
+            (unsigned long long)s->frames, s->elapsed_s, s->fps,
+            s->min_ms, s->p50, s->p95, s->p99, s->max_ms,
+            (unsigned long long)s->pcm_writes, (unsigned long long)s->pcm_xruns,
+            s->fb_w, s->fb_h, s->fb_bpp);
+    if (n <= 0 || n >= (int)sizeof buf) return;
+    int fd = real_open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    ssize_t w = write(fd, buf, (size_t)n);
+    (void)w;
+    real_close(fd);
+    rename(tmp, s->path);
+}
+
+static void qa_atexit(void) {
+    if (!g_qa_enabled) return;
+    QaSnap snap;
+    pthread_mutex_lock(&g_mu);
+    qa_snapshot_locked(&snap);
+    pthread_mutex_unlock(&g_mu);
+    qa_write_snap(&snap);
+}
+
+__attribute__((constructor))
+static void arcadia_qa_init(void) {
+    const char *p = getenv("ARCADIA_QA_LOG");
+    if (p && p[0] != '\0' && strlen(p) < sizeof(g_qa_path) - 8) {
+        strncpy(g_qa_path, p, sizeof(g_qa_path) - 1);
+        g_qa_path[sizeof(g_qa_path) - 1] = '\0';
+        g_qa_enabled = 1;
+        atexit(qa_atexit);
+    }
+}
+
 static void resolve_syms(void) {
     if (g_init_done) return;
     g_init_done = 1;
@@ -442,7 +539,18 @@ int ioctl(int fd, unsigned long req, ...) {
 
     int rc = real_ioctl(fd, req, arg);
 
+    if (__builtin_expect(g_qa_enabled, 0) && req == SNDRV_PCM_IOCTL_WRITEI_FRAMES && fd == g_pcm_fd) {
+        int saved_err = errno;
+        pthread_mutex_lock(&g_mu);
+        g_qa_pcm_writes++;
+        if (rc < 0 && saved_err == EPIPE) g_qa_pcm_xruns++;
+        pthread_mutex_unlock(&g_mu);
+        errno = saved_err;
+    }
+
     if (rc == 0 && arg != NULL) {
+        int do_qa_flush = 0;
+        QaSnap qa_snap;
         pthread_mutex_lock(&g_mu);
         if (fd == g_fb_fd) {
             if (req == FBIOGET_VSCREENINFO) {
@@ -455,6 +563,26 @@ int ioctl(int fd, unsigned long req, ...) {
                 struct fb_var_screeninfo *vi = (struct fb_var_screeninfo *)arg;
                 g_fb_yoff = vi->yoffset;
                 uint64_t rnow = real_now_ns();
+                if (__builtin_expect(g_qa_enabled, 0)) {
+                    if (g_qa_frames == 0) {
+                        g_qa_first_pan_ns = rnow;
+                        g_qa_last_flush_ns = rnow;
+                    } else if (rnow > g_qa_last_pan_ns) {
+                        uint32_t dt_us = (uint32_t)((rnow - g_qa_last_pan_ns) / 1000ULL);
+                        if (dt_us < g_qa_dt_min_us) g_qa_dt_min_us = dt_us;
+                        if (dt_us > g_qa_dt_max_us) g_qa_dt_max_us = dt_us;
+                        uint32_t b = dt_us / 500u; /* 0.5 ms buckets */
+                        if (b >= QA_HIST_BUCKETS) b = QA_HIST_BUCKETS - 1;
+                        g_qa_hist[b]++;
+                    }
+                    g_qa_last_pan_ns = rnow;
+                    g_qa_frames++;
+                    if (rnow - g_qa_last_flush_ns >= 1000000000ULL) {
+                        g_qa_last_flush_ns = rnow;
+                        qa_snapshot_locked(&qa_snap);
+                        do_qa_flush = 1;
+                    }
+                }
                 poll_inputs_locked(rnow);
                 draw_badge_locked(rnow);
             }
@@ -470,6 +598,7 @@ int ioctl(int fd, unsigned long req, ...) {
             }
         }
         pthread_mutex_unlock(&g_mu);
+        if (do_qa_flush) qa_write_snap(&qa_snap);
     }
     return rc;
 }
