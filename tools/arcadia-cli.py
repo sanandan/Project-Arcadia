@@ -464,13 +464,20 @@ def resolve_from_index(stem: str, index: dict[str, str], norm_keys: list[str]) -
         return None
     if norm in index:
         return index[norm]
-    # Try dropping "version" or trailing numbers/subtitles
-    alt = re.sub(r"\bversion\b", "", norm).strip()
-    alt = re.sub(r"\s+", " ", alt)
+    # Try adding/removing "version" (e.g. "Pokemon Emerald" <-> "Pokemon - Emerald Version")
+    if f"{norm} version" in index:
+        return index[f"{norm} version"]
+    alt = re.sub(r"\s+", " ", re.sub(r"\bversion\b", "", norm)).strip()
     if alt in index:
         return index[alt]
-    # Fuzzy match (strict threshold 0.84 to avoid wrong-game boxart)
-    matches = difflib.get_close_matches(norm, norm_keys, n=1, cutoff=0.84)
+    # Prefix match (e.g. "Super Mario Advance 2" -> "Super Mario Advance 2 - Super Mario World")
+    pref = norm + " "
+    pref_hits = [k for k in norm_keys if k.startswith(pref)]
+    if pref_hits:
+        pref_hits.sort(key=len)
+        return index[pref_hits[0]]
+    # Fuzzy match
+    matches = difflib.get_close_matches(norm, norm_keys, n=1, cutoff=0.78)
     if matches:
         return index[matches[0]]
     return None
