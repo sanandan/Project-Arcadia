@@ -31,6 +31,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/reboot.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
@@ -7556,6 +7557,8 @@ static void launch_game_path(const char *path, int cidx) {
 
     pid_t pid = fork();
     if (pid == 0) {
+        /* Boost emulator scheduling priority over background daemons (non-fatal if unprivileged) */
+        (void)setpriority(PRIO_PROCESS, 0, -10);
         const Theme *t = active_theme();
         char nz_ui[160];
         snprintf(nz_ui, sizeof nz_ui, "%02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x ffffff %02x%02x%02x %02x%02x%02x 8",
