@@ -27,6 +27,9 @@ CUBEGM-backup/
 nzeus-logs-*/
 
 # Build outputs / OS clutter
+build/
+__pycache__/
+*.pyc
 arcadia-home-mips
 Thumbs.db
 .DS_Store
