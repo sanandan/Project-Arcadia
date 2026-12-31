@@ -1582,9 +1582,27 @@ static void refresh_usb_status(void) {
     pclose(p);
 }
 
-static void run_usb_cmd_async(const char *cmd, const char *msg) {
+static void run_usb_script_async(const char *script, const char *arg, const char *log_path, const char *msg) {
     show_toast(msg);
-    if (system(cmd) != 0) {}
+    if (!script || !script[0]) return;
+    /* Double-fork so grandchild runs fully detached with zero UI blocking and zero zombies */
+    pid_t p = fork();
+    if (p == 0) {
+        pid_t g = fork();
+        if (g == 0) {
+            setsid();
+            int fd = open(log_path ? log_path : "/dev/null", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); }
+            int dn = open("/dev/null", O_RDONLY);
+            if (dn >= 0) { dup2(dn, 0); close(dn); }
+            execl("/bin/sh", "sh", script, arg, (char *)NULL);
+            _exit(127);
+        }
+        _exit(0);
+    } else if (p > 0) {
+        int st = 0;
+        waitpid(p, &st, 0);
+    }
 }
 
 /* ---------- Config & Favorites ---------- */
@@ -7457,9 +7475,9 @@ static void exec_confirm(void) {
     int act = g_confirm_action;
     g_screen = g_prev_screen;
     if (act == 1) {
-        char ucmd[220];
-        snprintf(ucmd, sizeof ucmd, "sh %s host >/tmp/usb.log 2>&1 &", find_arcadia_script("arcadia-usbmode.sh", "/usr/local/lib/nzeus/deck-bin/nzeus-usbmode.sh"));
-        run_usb_cmd_async(ucmd, "Switching to USB Host (OTG)...");
+        run_usb_script_async(
+            find_arcadia_script("arcadia-usbmode.sh", "/usr/local/lib/nzeus/deck-bin/nzeus-usbmode.sh"),
+            "host", "/tmp/usb.log", "Switching to USB Host (OTG)...");
         g_usb_host_mode = 1;
     } else if (act == 2) {
         do_power_action(1);
@@ -7836,26 +7854,22 @@ static void handle_key_ex(int code, int down, int is_repeat) {
                     else if (g_set_cat == SET_USB) {
                         if (g_set_row == 0) {
                             g_usb_mtp_on = !g_usb_mtp_on;
-                            char mcmd[220];
-                            snprintf(mcmd, sizeof mcmd, "sh %s %s >/dev/null 2>&1 &",
-                                     find_arcadia_script("arcadia-usbmtp.sh", "/usr/local/lib/nzeus/usbmtp/usb-mtp.sh"),
-                                     g_usb_mtp_on ? "on" : "off");
-                            run_usb_cmd_async(mcmd, g_usb_mtp_on ? "Enabling MTP (Arcadia OS)..." : "Disabling MTP...");
+                            run_usb_script_async(
+                                find_arcadia_script("arcadia-usbmtp.sh", "/usr/local/lib/nzeus/usbmtp/usb-mtp.sh"),
+                                g_usb_mtp_on ? "on" : "off", "/dev/null",
+                                g_usb_mtp_on ? "Enabling MTP (Arcadia OS)..." : "Disabling MTP...");
                         } else if (g_set_row == 1) {
                             if (!g_usb_host_mode) ask_confirm("Is the PC cable unplugged? Switch to USB Host?", 1);
                             else {
-                                char ucmd[220];
-                                snprintf(ucmd, sizeof ucmd, "sh %s pc >/tmp/usb.log 2>&1 &",
-                                         find_arcadia_script("arcadia-usbmode.sh", "/usr/local/lib/nzeus/deck-bin/nzeus-usbmode.sh"));
-                                run_usb_cmd_async(ucmd, "Switching back to PC (MTP) mode...");
+                                run_usb_script_async(
+                                    find_arcadia_script("arcadia-usbmode.sh", "/usr/local/lib/nzeus/deck-bin/nzeus-usbmode.sh"),
+                                    "pc", "/tmp/usb.log", "Switching back to PC (MTP) mode...");
                                 g_usb_host_mode = 0;
                             }
                         } else if (g_set_row == 3) {
                             const char *btsh = find_arcadia_script("arcadia-bt-pad.sh", "/usr/local/bin/arcadia-bt-pad.sh");
                             if (g_has_bt && access(btsh, F_OK) == 0) {
-                                char bcmd[260];
-                                snprintf(bcmd, sizeof bcmd, "sh %s pair >/tmp/bt.log 2>&1 &", btsh);
-                                run_usb_cmd_async(bcmd, "Bluetooth pairing ON (requires BlueZ HID)");
+                                run_usb_script_async(btsh, "pair", "/tmp/bt.log", "Bluetooth pairing ON (requires BlueZ HID)");
                             } else if (g_has_bt) {
                                 show_toast("BT found — install bluez/bt-pad script");
                             } else {
