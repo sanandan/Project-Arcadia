@@ -155,10 +155,15 @@ if [ "$OS" = "Linux" ] && command -v mount >/dev/null 2>&1; then
         sudo chown 0:0 "$MNT/usr/local/lib/nzeus/deck-bin/nzeus-video"
     fi
 
-    sudo mkdir -p "$MNT/usr/local/sbin"
+    sudo mkdir -p "$MNT/usr/local/sbin" "$MNT/usr/local/lib/arcadia"
     sudo cp "$ROOT/src/system/nzeus-zram" "$MNT/usr/local/sbin/nzeus-zram"
     sudo chmod 0755 "$MNT/usr/local/sbin/nzeus-zram"
     sudo chown 0:0 "$MNT/usr/local/sbin/nzeus-zram"
+    if [ -f "$BIN_DIR/libarcadia_ff.so" ]; then
+        sudo cp "$BIN_DIR/libarcadia_ff.so" "$MNT/usr/local/lib/arcadia/libarcadia_ff.so"
+        sudo chmod 0755 "$MNT/usr/local/lib/arcadia/libarcadia_ff.so"
+        sudo chown 0:0 "$MNT/usr/local/lib/arcadia/libarcadia_ff.so"
+    fi
 
     sudo cp "$VER_TMP" "$MNT/etc/arcadia-version"
     sudo chmod 0644 "$MNT/etc/arcadia-version"
@@ -206,6 +211,9 @@ else
         debugfs_put "$ROOT/src/system/nzeus-video" "/usr/local/lib/nzeus/deck-bin/nzeus-video" "0100755"
     fi
     debugfs_put "$ROOT/src/system/nzeus-zram" "/usr/local/sbin/nzeus-zram" "0100755"
+    if [ -f "$BIN_DIR/libarcadia_ff.so" ] && "$DEBUGFS" -R "stat /usr/local/lib/arcadia" "$WORK_IMG" 2>&1 | grep -q "Type: directory"; then
+        debugfs_put "$BIN_DIR/libarcadia_ff.so" "/usr/local/lib/arcadia/libarcadia_ff.so" "0100755"
+    fi
 
     debugfs_put "$VER_TMP" "/etc/arcadia-version" "0100644"
     if "$DEBUGFS" -R "stat /usr/local/share/arcadia" "$WORK_IMG" 2>&1 | grep -q "Type: directory"; then

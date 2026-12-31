@@ -54,6 +54,10 @@ echo "[build] Output:    $OUT_DIR"
 "$ZIG" cc -target mipsel-linux-musl -static -Os -s -Wall -Wextra -Werror \
     "$ROOT/src/system/arcadia_video_ctl.c" -o "$OUT_DIR/arcadia-video-ctl"
 
+# Dynamic glibc mipsel LD_PRELOAD shim (fast-forward + safe MIPS32 FPU FTZ)
+"$ZIG" cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfpxx -shared -fPIC -O2 -s \
+    "$ROOT/src/system/arcadia_ff.c" -ldl -lpthread -o "$OUT_DIR/libarcadia_ff.so"
+
 python3 - "$OUT_DIR" <<'PY'
 import os, struct, sys
 out = sys.argv[1]

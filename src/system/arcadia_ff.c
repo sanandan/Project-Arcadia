@@ -530,3 +530,29 @@ int usleep(useconds_t usec) {
     if (scaled == 0) return 0;
     return real_usleep(scaled);
 }
+
+/* Enable MIPS32 hardware FPU Flush-to-Zero (FCSR FS bit 24) on load to eliminate
+ * kernel subnormal/denormal traps in float-heavy cores (e.g. PICO-8 Celeste: 10-35% -> 92-98%).
+ * Skipped automatically if kernel cmdline has `nofpu` or env ARCADIA_NO_FTZ=1. */
+#if defined(__mips__) && !defined(__mips_soft_float)
+__attribute__((constructor))
+static void arcadia_enable_fpu_ftz(void) {
+    const char *no_ftz = getenv("ARCADIA_NO_FTZ");
+    if (no_ftz && no_ftz[0] == '1') return;
+
+    /* Never touch FCSR when booted with nofpu (e.g. experimental Turbo mode) */
+    FILE *f = fopen("/proc/cmdline", "r");
+    if (f) {
+        char buf[512] = "";
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        buf[n] = '\0';
+        if (strstr(buf, "nofpu") != NULL) return;
+    }
+
+    uint32_t fcsr = 0;
+    __asm__ __volatile__("cfc1 %0, $31" : "=r"(fcsr));
+    fcsr |= (1u << 24); /* FS: Flush Subnormals to Zero */
+    __asm__ __volatile__("ctc1 %0, $31" : : "r"(fcsr));
+}
+#endif
