@@ -7248,11 +7248,40 @@ static void write_ppm(const char *path) {
 
 static uint32_t *g_fb32_buf = NULL; /* Allocated lazily only on 32bpp displays (saves 1.23 MB on 16bpp E3100) */
 static int g_fb_vsync_ok = 1;
+static struct fb_var_screeninfo g_fb_orig_vi;
+static int g_fb_orig_vi_ok = 0;
+static size_t g_fb_map_len = 0;
 
 static void reset_fb_pan(void) {
     if (g_fbfd < 0) return;
     struct fb_var_screeninfo vi;
-    if (ioctl(g_fbfd, FBIOGET_VSCREENINFO, &vi) == 0 && (vi.xoffset != 0 || vi.yoffset != 0)) {
+    if (ioctl(g_fbfd, FBIOGET_VSCREENINFO, &vi) != 0) return;
+    int mode_changed = (g_fb_orig_vi_ok &&
+                        (vi.bits_per_pixel != g_fb_orig_vi.bits_per_pixel ||
+                         vi.xres != g_fb_orig_vi.xres ||
+                         vi.yres != g_fb_orig_vi.yres));
+    if (mode_changed) {
+        struct fb_var_screeninfo want = g_fb_orig_vi;
+        want.xoffset = 0;
+        want.yoffset = 0;
+        ioctl(g_fbfd, FBIOPUT_VSCREENINFO, &want);
+        struct fb_fix_screeninfo fi;
+        if (ioctl(g_fbfd, FBIOGET_FSCREENINFO, &fi) == 0 &&
+            ioctl(g_fbfd, FBIOGET_VSCREENINFO, &vi) == 0) {
+            if (fi.smem_len > 0 && fi.smem_len != g_fb_map_len) {
+                void *nm = mmap(NULL, fi.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, g_fbfd, 0);
+                if (nm != MAP_FAILED) {
+                    if (g_fb_map && g_fb_map_len > 0) munmap(g_fb_map, g_fb_map_len);
+                    g_fb_map = (uint8_t *)nm;
+                    g_fb_map_len = fi.smem_len;
+                }
+            }
+            g_fb_bpp = (int)vi.bits_per_pixel;
+            g_fb_stride = (int)fi.line_length;
+            g_fb_w = (int)vi.xres;
+            g_fb_h = (int)vi.yres;
+        }
+    } else if (vi.xoffset != 0 || vi.yoffset != 0) {
         vi.xoffset = 0;
         vi.yoffset = 0;
         if (ioctl(g_fbfd, FBIOPAN_DISPLAY, &vi) != 0)
@@ -8877,6 +8906,11 @@ int main(int argc, char **argv) {
     ioctl(fbfd, FBIOGET_VSCREENINFO, &vinfo);
     g_fb_map = (uint8_t *)mmap(NULL, finfo.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fbfd, 0);
     if (g_fb_map == MAP_FAILED) { perror("mmap /dev/fb0"); return 1; }
+    g_fb_map_len = finfo.smem_len;
+    g_fb_orig_vi = vinfo;
+    g_fb_orig_vi.xoffset = 0;
+    g_fb_orig_vi.yoffset = 0;
+    g_fb_orig_vi_ok = 1;
     g_fb_bpp = (int)vinfo.bits_per_pixel;
     g_fb_stride = (int)finfo.line_length;
     g_fb_w = (int)vinfo.xres;
