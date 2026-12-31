@@ -383,7 +383,7 @@ static void blit_rgba(int x, int y, const uint8_t *rgba, int w, int h) {
 
 /* ---------- Framebuffer & App State ---------- */
 static uint8_t g_fb[SCR_W * SCR_H * 4];
-static uint16_t g_fb16[SCR_W * SCR_H]; /* Fast native RGB565 copy for 16bpp /dev/fb0! */
+static uint16_t *g_fb16 = NULL; /* Allocated lazily only on 16bpp displays (saves 614 KB BSS on 32bpp E3100) */
 static int g_need_full_redraw = 1;
 static int g_scroll_animating = 0;
 static float g_fade_in_t = 0.0f;
@@ -7316,6 +7316,10 @@ static void present_fb(void) {
                 memcpy(g_fb_map + y * g_fb_stride, g_fb32_buf + y * SCR_W, (size_t)cw * 4);
         }
     } else if (g_fb_bpp == 16) {
+        if (!g_fb16) {
+            g_fb16 = (uint16_t *)malloc((size_t)SCR_W * (size_t)SCR_H * sizeof(uint16_t));
+            if (!g_fb16) return;
+        }
         /* Fast packed RGB565 convert + single row memcpy */
         for (int y = 0; y < ch; y++) {
             uint16_t *dst = g_fb16 + y * SCR_W;
