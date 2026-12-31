@@ -1,7 +1,7 @@
 From 3b7ae9eab9ca584b0b3fffa65b4ab2ae3b90120d Mon Sep 17 00:00:00 2001
 From: MarsInsanity <53840971+MarsInsanity@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 00:09:35 -0800
-Subject: [PATCH 8/9] gpu_unai: draw plain 4-bit sprites two pixels per texel
+Subject: [PATCH 08/10] gpu_unai: draw plain 4-bit sprites two pixels per texel
  byte
 
 Sprites with a 4-bit texture and no lighting, blending or mask test are

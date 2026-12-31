@@ -1,0 +1,78 @@
+From 349b4163b6613f713243ccee21866cdd9580d29d Mon Sep 17 00:00:00 2001
+From: Shanandan <sanandan@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:18:10 +0530
+Subject: [PATCH 10/10] perf(gpu_unai): port X7 23e30a25 cheaper per-span texel
+ prefetch (FRAME_BYTE_STRIDE)
+
+---
+ src/gpu/gpu_unai/gpu_inner.h | 33 +++++++++++++++++----------------
+ 1 file changed, 17 insertions(+), 16 deletions(-)
+
+diff --git a/src/gpu/gpu_unai/gpu_inner.h b/src/gpu/gpu_unai/gpu_inner.h
+index f7df81c..ec03680 100644
+--- a/src/gpu/gpu_unai/gpu_inner.h
++++ b/src/gpu/gpu_unai/gpu_inner.h
+@@ -886,24 +886,19 @@ static void gpuPolySpanFn(const gpu_unai_t &gpu_unai, u16 *pDst, u32 count)
+       }
+     }
+ 
+-    const u32 PF = GPU_UNAI_TEX_PREFETCH;
+-    u32 pf_u = 0, pf_v = 0;
++    const s32 PF = GPU_UNAI_TEX_PREFETCH;
++    s32 pf_d = 0;
+     if (PF) {
+-      pf_u = (l_u + l_u_inc * PF) & l_u_msk;
+-      pf_v = (l_v + l_v_inc * PF) & l_v_msk;
++      /* One address offset per span (23e30a25 adapted for NZ_VRAM_STRIDE / FRAME_BYTE_STRIDE) */
++      const s32 du = (s32)l_u_inc * PF, dv = (s32)l_v_inc * PF;
++      pf_d = (dv >> 10) * FRAME_BYTE_STRIDE;
++      if (CF_TEXTMODE==1) pf_d += du >> 11;
++      if (CF_TEXTMODE==2) pf_d += du >> 10;
++      if (CF_TEXTMODE==3) pf_d += (du >> 10) * 2;
+     }
+ 
+     do
+     {
+-      if (PF) {
+-        const u8 *pfa = NULL;
+-        if (CF_TEXTMODE==1) pfa = (const u8*)TBA_ + (((pf_v>>10)&0xff)*FRAME_BYTE_STRIDE) + (pf_u>>11);
+-        if (CF_TEXTMODE==2) pfa = (const u8*)TBA_ + (((pf_v>>10)&0xff)*FRAME_BYTE_STRIDE) + (pf_u>>10);
+-        if (CF_TEXTMODE==3) pfa = (const u8*)(TBA_ + (pf_u>>10) + (((pf_v>>10)&0xff)*FRAME_STRIDE));
+-        __builtin_prefetch(pfa);
+-        pf_u = (pf_u + l_u_inc) & l_u_msk;
+-        pf_v = (pf_v + l_v_inc) & l_v_msk;
+-      }
+ 	  #ifndef HW_SCALE
+       if (CF_BLITMASK)
+       {
+@@ -922,18 +917,24 @@ static void gpuPolySpanFn(const gpu_unai_t &gpu_unai, u16 *pDst, u32 count)
+       {
+         u32 tu=(l_u>>10);
+         u32 tv=((l_v>>10)&0xff)*FRAME_BYTE_STRIDE;
+-        u8 rgb=((u8*)TBA_)[tv+(tu>>1)];
++        const u8 *tp = (const u8*)TBA_ + tv + (tu>>1);
++        if (PF) __builtin_prefetch(tp + pf_d);
++        u8 rgb = *tp;
+         uSrc=CBA_[(rgb>>((tu&1)<<2))&0xf];
+         if (!uSrc) goto endpolytext;
+       }
+       if (CF_TEXTMODE==2)    //  8bpp (CLUT)
+       {
+-        uSrc = CBA_[(((u8*)TBA_)[(l_u>>10)+((l_v>>10)&0xff)*FRAME_BYTE_STRIDE])];
++        const u8 *tp = (const u8*)TBA_ + (l_u>>10) + ((l_v>>10)&0xff)*FRAME_BYTE_STRIDE;
++        if (PF) __builtin_prefetch(tp + pf_d);
++        uSrc = CBA_[*tp];
+         if (!uSrc) goto endpolytext;
+       }
+       if (CF_TEXTMODE==3)    // 16bpp
+       {
+-        uSrc = TBA_[(l_u>>10)+((l_v>>10)&0xff)*FRAME_STRIDE];
++        const u16 *tp = TBA_ + (l_u>>10) + ((l_v>>10)&0xff)*FRAME_STRIDE;
++        if (PF) __builtin_prefetch((const u8*)tp + pf_d);
++        uSrc = *tp;
+         if (!uSrc) goto endpolytext;
+       }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

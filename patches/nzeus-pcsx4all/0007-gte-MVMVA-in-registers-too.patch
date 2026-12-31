@@ -1,7 +1,7 @@
 From e2a269f2116fe41177c4fb43557a812d9a81252d Mon Sep 17 00:00:00 2001
 From: MarsInsanity <53840971+MarsInsanity@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 02:19:31 -0800
-Subject: [PATCH 7/9] gte: MVMVA in registers too
+Subject: [PATCH 07/10] gte: MVMVA in registers too
 
 The general matrix-times-vector command gets what RTPS and RTPT got:
 the three sums in registers (with the 12-bit shift through the DSP

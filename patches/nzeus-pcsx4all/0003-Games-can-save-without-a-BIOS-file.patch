@@ -1,7 +1,7 @@
 From 0926e426ae9b7d0ade2cec292e8390c1fe8259de Mon Sep 17 00:00:00 2001
 From: MarsInsanity <53840971+MarsInsanity@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 12:01:53 -0800
-Subject: [PATCH 3/9] Games can save without a BIOS file
+Subject: [PATCH 03/10] Games can save without a BIOS file
 
 With the built-in BIOS a game that made a new save file destroyed the memory
 card's directory: buopen() wrote it from the wrong place, so the card's header

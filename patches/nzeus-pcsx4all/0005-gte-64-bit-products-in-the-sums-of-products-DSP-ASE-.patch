@@ -1,8 +1,8 @@
 From 2f81093b9379a8dacae90d0e09a9874fbcc4ca66 Mon Sep 17 00:00:00 2001
 From: MarsInsanity <53840971+MarsInsanity@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 20:12:20 -0800
-Subject: [PATCH 5/9] gte: 64-bit products in the sums of products, DSP ASE for
- gte.c
+Subject: [PATCH 05/10] gte: 64-bit products in the sums of products, DSP ASE
+ for gte.c
 
 The matrix and lighting sums added 32-bit products to a 64-bit total, so
 GCC built every sum out of 32-bit halves with carry checks. Widen each

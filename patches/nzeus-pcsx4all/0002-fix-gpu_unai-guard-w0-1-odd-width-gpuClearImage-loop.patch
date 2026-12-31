@@ -1,7 +1,7 @@
 From 095198d14de15e2fa8a7494920cc604d03a1ddc5 Mon Sep 17 00:00:00 2001
 From: Shanandan <sanandan@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 23:10:41 +0530
-Subject: [PATCH 2/9] fix(gpu_unai): guard w0==1 odd-width gpuClearImage loop
+Subject: [PATCH 02/10] fix(gpu_unai): guard w0==1 odd-width gpuClearImage loop
  against 2^32 underflow (B1)
 
 ---
