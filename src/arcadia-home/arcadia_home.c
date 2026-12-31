@@ -2100,13 +2100,17 @@ static void open_slots_modal(int game_idx) {
 
 static void save_playtime(void);
 static int g_stats_mirror_dirty = 0;
+static uint64_t g_stats_mirror_retry_ms = 0;
 
 static void write_stats_mirror(void) {
     mkdir_p_path(STATES_SD_DIR);
     char tmp_path[384];
     snprintf(tmp_path, sizeof tmp_path, "%s.tmp", STATS_SD_PATH);
     FILE *f = fopen(tmp_path, "w");
-    if (!f) return;
+    if (!f) {
+        g_stats_mirror_retry_ms = now_ms() + 10000ULL;
+        return;
+    }
     fprintf(f, "# Project Arcadia Stats & Save Slots (synced with Manager app)\n");
     fprintf(f, "UPDATED_BY|CONSOLE\n");
     fprintf(f, "ACTIVE_SLOT|%d\n", g_active_slot);
@@ -2125,14 +2129,21 @@ static void write_stats_mirror(void) {
             }
         }
     }
-    fflush(f);
-    fclose(f);
-    rename(tmp_path, STATS_SD_PATH);
-    g_stats_mirror_dirty = 0;
+    int ok = (!ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0);
+    if (fclose(f) != 0) ok = 0;
+    if (ok && rename(tmp_path, STATS_SD_PATH) == 0) {
+        g_stats_mirror_dirty = 0;
+        g_stats_mirror_retry_ms = 0;
+    } else {
+        unlink(tmp_path);
+        g_stats_mirror_retry_ms = now_ms() + 10000ULL;
+    }
 }
 
-static void flush_stats_mirror_if_dirty(void) {
-    if (g_stats_mirror_dirty) write_stats_mirror();
+static void flush_stats_mirror_if_dirty(int force) {
+    if (!g_stats_mirror_dirty) return;
+    if (!force && g_stats_mirror_retry_ms && now_ms() < g_stats_mirror_retry_ms) return;
+    write_stats_mirror();
 }
 
 static void load_playtime(void) {
@@ -6997,7 +7008,7 @@ static void backlight_off_all(void) {
 }
 
 static void do_power_action(int is_reboot) {
-    flush_stats_mirror_if_dirty();
+    flush_stats_mirror_if_dirty(1);
     save_config();
     music_stop();
     const char *mtp = find_arcadia_script("arcadia-usbmtp.sh", "/usr/local/lib/nzeus/usbmtp/usb-mtp.sh");
@@ -7024,7 +7035,7 @@ static void do_power_action(int is_reboot) {
 static void enter_real_sleep(void) {
     /* Debounce so wake press never immediately re-triggers sleep */
     if (g_last_wake_ms != 0 && now_ms() - g_last_wake_ms < 600) return;
-    flush_stats_mirror_if_dirty();
+    flush_stats_mirror_if_dirty(1);
     save_config();
     sync();
 
@@ -7816,8 +7827,10 @@ static void exec_confirm(void) {
     } else if (act == 3) {
         do_power_action(0);
     } else if (act == 4) {
+        flush_stats_mirror_if_dirty(1);
         exit(0);
     } else if (act == 5) {
+        flush_stats_mirror_if_dirty(1);
         exit(42);
     }
 }
@@ -8262,7 +8275,7 @@ static void handle_key_ex(int code, int down, int is_repeat) {
                         else if (g_set_row == 2) ask_confirm("Power off console now?", 3);
                     }
                 } else if (g_screen == SCR_POWER) {
-                    if (g_power_sel == 0) exit(0);
+                    if (g_power_sel == 0) { flush_stats_mirror_if_dirty(1); exit(0); }
                     else if (g_power_sel == 1) do_power_action(1);
                     else if (g_power_sel == 2) do_power_action(0);
                     else set_screen(SCR_HOME);
@@ -9251,7 +9264,7 @@ int main(int argc, char **argv) {
             uint64_t elapsed = now_ms() - frame_start;
             if (elapsed < 16) usleep((useconds_t)((16 - elapsed) * 1000));
         } else {
-            flush_stats_mirror_if_dirty();
+            flush_stats_mirror_if_dirty(0);
             int held_wait = (g_rep_key || g_pwr_held || g_a_held || g_x_held || g_fn_held ||
                              g_music_tilt_dir != 0 || g_music_seek_key_held ||
                              g_screen == SCR_CONTROLLER);
