@@ -181,7 +181,7 @@ static void arc_poll(void) {
     if (g_in_sel && g_in_st) g_quit = 1;
 }
 
-static inline uint32_t arc_px(AC c) { return ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | c.b; }
+static inline uint32_t arc_px(AC c) { return 0xFF000000u | ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | c.b; }
 
 static void arc_clear(AC c) {
     uint32_t p = arc_px(c);

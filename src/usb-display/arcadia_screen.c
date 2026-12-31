@@ -87,7 +87,7 @@ static void blit_rgb565_to_fb(uint8_t *fb, const struct fb_fix_screeninfo *fi,
                 uint32_t r = ((p >> 11) & 0x1F) << 3;
                 uint32_t g = ((p >> 5)  & 0x3F) << 2;
                 uint32_t b = (p & 0x1F) << 3;
-                dr[x] = (r << 16) | (g << 8) | b;
+                dr[x] = 0xFF000000u | (r << 16) | (g << 8) | b;
             }
         }
     }

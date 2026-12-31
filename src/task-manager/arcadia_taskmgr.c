@@ -104,7 +104,7 @@ static inline void tm_blend(int x, int y, AC c, int alpha) {
     int r = (br * (255 - alpha) + c.r * alpha) / 255;
     int g = (bgc * (255 - alpha) + c.g * alpha) / 255;
     int b = (bb * (255 - alpha) + c.b * alpha) / 255;
-    g_buf[y * AW + x] = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+    g_buf[y * AW + x] = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
 }
 
 static void tm_line(int x0, int y0, int x1, int y1, AC c, int thick) {
