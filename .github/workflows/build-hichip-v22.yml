@@ -28,7 +28,7 @@ jobs:
         run: |
           OUT=/tmp/v22-bins
           mkdir -p "$OUT"
-          zig cc -target mipsel-linux-musl -static -O2 -s -Isrc/arcadia-home src/arcadia-home/arcadia_home.c -lm -lpthread -o "$OUT/arcadia-home"
+          zig cc -target mipsel-linux-musl -static -O2 -s -Isrc/arcadia-home -Isrc/platform src/arcadia-home/arcadia_home.c src/platform/hichip.c -lm -o "$OUT/arcadia-home"
           zig cc -target mipsel-linux-musl -static -O2 -s src/usb-display/arcadia_screen.c -o "$OUT/arcadia-screen"
           zig cc -target mipsel-linux-musl -static -O2 -s src/task-manager/arcadia_taskmgr.c -lm -o "$OUT/arcadia-taskmgr"
           zig cc -target mipsel-linux-musl -static -Os -s -Wall -Wextra -Werror src/n64-lab/n64_watchdog.c -o "$OUT/n64-watchdog"

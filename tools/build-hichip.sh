@@ -39,8 +39,8 @@ fi
 echo "[build] Using Zig: $ZIG ($("$ZIG" version))"
 echo "[build] Output:    $OUT_DIR"
 
-"$ZIG" cc -target mipsel-linux-musl -static -O2 -s -I"$ROOT/src/arcadia-home" \
-    "$ROOT/src/arcadia-home/arcadia_home.c" -lm -o "$OUT_DIR/arcadia-home"
+"$ZIG" cc -target mipsel-linux-musl -static -O2 -s -I"$ROOT/src/arcadia-home" -I"$ROOT/src/platform" \
+    "$ROOT/src/arcadia-home/arcadia_home.c" "$ROOT/src/platform/hichip.c" -lm -o "$OUT_DIR/arcadia-home"
 
 "$ZIG" cc -target mipsel-linux-musl -static -O2 -s \
     "$ROOT/src/usb-display/arcadia_screen.c" -o "$OUT_DIR/arcadia-screen"

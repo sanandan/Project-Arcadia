@@ -38,6 +38,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sound/asound.h>
+#include "platform.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
@@ -428,6 +429,15 @@ static void trim_nl(char *s) {
 }
 
 static void load_console_conf(void) {
+    /* 0. Seed SoC-specific defaults from compiled platform HAL (src/platform/*.c) */
+    const ArcadiaPlatform *plat = arcadia_platform_info();
+    if (plat) {
+        if (plat->default_name) snprintf(g_console_product, sizeof g_console_product, "%s", plat->default_name);
+        if (plat->default_chip) snprintf(g_console_model, sizeof g_console_model, "%s", plat->default_chip);
+        if (plat->soc_id) snprintf(g_console_soc, sizeof g_console_soc, "%s", plat->soc_id);
+        g_swap_lr_music = plat->default_swap_lr_music;
+        g_console_has_shared_sticks = plat->default_shared_sticks;
+    }
     /* 1. Try explicit per-console config (/etc/arcadia/console.conf or /etc/nzeus/console.conf) */
     const char *paths[2] = { "/etc/arcadia/console.conf", "/etc/nzeus/console.conf" };
     int loaded = 0;
@@ -1495,15 +1505,7 @@ static int hw_apply_volume(int pct) {
 
 static int hw_apply_speaker(int on) {
     g_speaker_on = on ? 1 : 0;
-    FILE *f = fopen("/sys/bus/platform/devices/1880a000.audio/headphones", "r");
-    if (!f) return -1;
-    char line[96] = "";
-    int level = 1, plugged = 0, in = 0;
-    int ok = fgets(line, sizeof line, f) && sscanf(line, "level=%d plugged_level=%d in=%d", &level, &plugged, &in) == 3;
-    fclose(f);
-    if (!ok) return -1;
-    /* Write "off" to force speaker amp ON; write current L15 level to mute amp (DAC still drives 3.5mm jack). */
-    return write_str_file("/sys/bus/platform/devices/1880a000.audio/headphones", on ? "off\n" : (level ? "1\n" : "0\n"));
+    return arcadia_platform_set_speaker(g_speaker_on);
 }
 
 static int fn_physically_held(void) {

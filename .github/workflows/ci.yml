@@ -44,12 +44,12 @@ jobs:
           mkdir -p "$OUT"
 
           # RK3326 (aarch64)
-          zig cc -target aarch64-linux-gnu.2.17 -mcpu=cortex_a35 -O2 -s -Isrc/arcadia-home src/arcadia-home/arcadia_home.c -lm -lpthread -ldl -o "$OUT/rk-arcadia-home"
+          zig cc -target aarch64-linux-gnu.2.17 -mcpu=cortex_a35 -O2 -s -Isrc/arcadia-home -Isrc/platform src/arcadia-home/arcadia_home.c src/platform/rk3326.c -lm -ldl -o "$OUT/rk-arcadia-home"
           zig cc -target aarch64-linux-gnu.2.17 -mcpu=cortex_a35 -O2 -s src/usb-display/arcadia_screen.c -o "$OUT/rk-arcadia-screen"
           zig cc -target aarch64-linux-gnu.2.17 -mcpu=cortex_a35 -O2 -s src/task-manager/arcadia_taskmgr.c -lm -o "$OUT/rk-arcadia-taskmgr"
 
           # Allwinner A33 (armv7hf static musl)
-          zig cc -target arm-linux-musleabihf -mcpu=cortex_a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -static -O2 -s -Isrc/arcadia-home src/arcadia-home/arcadia_home.c -lm -lpthread -o "$OUT/a33-arcadia-home"
+          zig cc -target arm-linux-musleabihf -mcpu=cortex_a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -static -O2 -s -Isrc/arcadia-home -Isrc/platform src/arcadia-home/arcadia_home.c src/platform/a33.c -lm -o "$OUT/a33-arcadia-home"
           zig cc -target arm-linux-musleabihf -mcpu=cortex_a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -static -O2 -s src/usb-display/arcadia_screen.c -o "$OUT/a33-arcadia-screen"
           zig cc -target arm-linux-musleabihf -mcpu=cortex_a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -static -O2 -s src/task-manager/arcadia_taskmgr.c -lm -o "$OUT/a33-arcadia-taskmgr"
 
