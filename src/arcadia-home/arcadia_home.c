@@ -2099,10 +2099,13 @@ static void open_slots_modal(int game_idx) {
 }
 
 static void save_playtime(void);
+static int g_stats_mirror_dirty = 0;
 
 static void write_stats_mirror(void) {
     mkdir_p_path(STATES_SD_DIR);
-    FILE *f = fopen(STATS_SD_PATH, "w");
+    char tmp_path[384];
+    snprintf(tmp_path, sizeof tmp_path, "%s.tmp", STATS_SD_PATH);
+    FILE *f = fopen(tmp_path, "w");
     if (!f) return;
     fprintf(f, "# Project Arcadia Stats & Save Slots (synced with Manager app)\n");
     fprintf(f, "UPDATED_BY|CONSOLE\n");
@@ -2122,7 +2125,14 @@ static void write_stats_mirror(void) {
             }
         }
     }
+    fflush(f);
     fclose(f);
+    rename(tmp_path, STATS_SD_PATH);
+    g_stats_mirror_dirty = 0;
+}
+
+static void flush_stats_mirror_if_dirty(void) {
+    if (g_stats_mirror_dirty) write_stats_mirror();
 }
 
 static void load_playtime(void) {
@@ -2181,7 +2191,7 @@ static void load_playtime(void) {
         fclose(f);
     }
     if (from_mgr) save_playtime();
-    else write_stats_mirror();
+    else g_stats_mirror_dirty = 1;
 }
 
 static void save_playtime(void) {
@@ -2199,7 +2209,7 @@ static void save_playtime(void) {
     } else {
         unlink(LASTGAME_PATH);
     }
-    write_stats_mirror();
+    g_stats_mirror_dirty = 1;
 }
 
 static uint32_t id3_syncsafe(const uint8_t *b) {
@@ -6979,6 +6989,7 @@ static void backlight_off_all(void) {
 }
 
 static void do_power_action(int is_reboot) {
+    flush_stats_mirror_if_dirty();
     save_config();
     music_stop();
     const char *mtp = find_arcadia_script("arcadia-usbmtp.sh", "/usr/local/lib/nzeus/usbmtp/usb-mtp.sh");
@@ -7005,6 +7016,7 @@ static void do_power_action(int is_reboot) {
 static void enter_real_sleep(void) {
     /* Debounce so wake press never immediately re-triggers sleep */
     if (g_last_wake_ms != 0 && now_ms() - g_last_wake_ms < 600) return;
+    flush_stats_mirror_if_dirty();
     save_config();
     sync();
 
@@ -9226,11 +9238,12 @@ int main(int argc, char **argv) {
             g_need_full_redraw = 0;
         }
 
-        /* Active animations: exact 60 FPS pacing. Idle: event-driven poll() sleep (~0% CPU!). */
+        /* Active animations: exact 60 FPS pacing. Idle: flush deferred stats mirror, then event-driven poll() sleep (~0% CPU!). */
         if (animating || g_scroll_animating) {
             uint64_t elapsed = now_ms() - frame_start;
             if (elapsed < 16) usleep((useconds_t)((16 - elapsed) * 1000));
         } else {
+            flush_stats_mirror_if_dirty();
             int held_wait = (g_rep_key || g_pwr_held || g_a_held || g_x_held || g_fn_held ||
                              g_music_tilt_dir != 0 || g_music_seek_key_held ||
                              g_screen == SCR_CONTROLLER);
