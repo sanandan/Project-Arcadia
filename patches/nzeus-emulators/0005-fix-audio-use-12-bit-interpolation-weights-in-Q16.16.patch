@@ -1,0 +1,31 @@
+From 0f3aa2463756581219128e62ac65a06e81c7fb38 Mon Sep 17 00:00:00 2001
+From: Shanandan <sanandan@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:12:44 +0530
+Subject: [PATCH 5/5] fix(audio): use 12-bit interpolation weights in Q16.16
+ resampler to eliminate int32 overflow UB (B6)
+
+---
+ hub/nzeus-retro.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/hub/nzeus-retro.c b/hub/nzeus-retro.c
+index eed02e6..675fff1 100644
+--- a/hub/nzeus-retro.c
++++ b/hub/nzeus-retro.c
+@@ -742,10 +742,10 @@ static size_t audio_batch_inner(const int16_t *in, size_t frames)
+ 		int32_t dr = (int32_t)r - (int32_t)last_r;
+ 
+ 		while (frac_fp < 65536u) {		/* output points between the previous source frame and this one */
+-			int32_t f = (int32_t)frac_fp;
++			int32_t f = (int32_t)(frac_fp >> 4);	/* 12-bit weight (0..4095): |dl*f| <= 268M, no int32 overflow */
+ 
+-			out[n * 2]     = (int16_t)((int32_t)last_l + ((dl * f) >> 16));
+-			out[n * 2 + 1] = (int16_t)((int32_t)last_r + ((dr * f) >> 16));
++			out[n * 2]     = (int16_t)((int32_t)last_l + ((dl * f) >> 12));
++			out[n * 2 + 1] = (int16_t)((int32_t)last_r + ((dr * f) >> 12));
+ 			frac_fp += step_fp;
+ 			if (++n == 2048) { pcm_flush(out, n); n = 0; }
+ 		}
+-- 
+2.54.0 (Apple Git-157)
+

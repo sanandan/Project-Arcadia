@@ -1,7 +1,7 @@
 From 9eec59d00e6e6e2a261fc3180704b72e884921b1 Mon Sep 17 00:00:00 2001
 From: Shivakumar Anandan <shivakumar.anandan@outlook.com>
 Date: Thu, 31 Dec 2026 20:58:48 +0530
-Subject: [PATCH 2/4] perf(audio): replace double linear resampler with Q16.16
+Subject: [PATCH 2/5] perf(audio): replace double linear resampler with Q16.16
  fixed-point integer math (7b)
 
 ---

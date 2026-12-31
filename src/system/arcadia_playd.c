@@ -228,6 +228,14 @@ int main(int argc, char **argv) {
     int one = 1, zero = 0;
     setsockopt(sfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     setsockopt(sfd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof zero);
+    /* Security (B8): bind strictly to USB NCM gadget interface (default usb0) so
+     * evdev injection & framebuffer capture are never reachable over Wi-Fi. */
+    const char *ifname = (argc >= 3 && argv[2][0]) ? argv[2] : "usb0";
+    if (setsockopt(sfd, SOL_SOCKET, SO_BINDTODEVICE, ifname, (socklen_t)(strlen(ifname) + 1)) != 0) {
+        perror("SO_BINDTODEVICE(usb0)");
+        close(sfd);
+        return 1;
+    }
 
     struct sockaddr_in6 addr;
     memset(&addr, 0, sizeof addr);

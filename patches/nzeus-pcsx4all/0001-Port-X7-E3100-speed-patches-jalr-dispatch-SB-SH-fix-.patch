@@ -1,8 +1,8 @@
-From e6540c99cee38f937e511ae17e5a644b8df76b95 Mon Sep 17 00:00:00 2001
+From 5369fee5b2515ee82e9979451a49c74bca47b942 Mon Sep 17 00:00:00 2001
 From: Shanandan <sanandan@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 23:02:21 +0530
-Subject: [PATCH] Port X7 E3100 speed patches (jalr dispatch, SB/SH fix, DSP
- ext/ins/lbux lighting, PREF 30 fill, 4px texel prefetch)
+Subject: [PATCH 1/2] Port X7 E3100 speed patches (jalr dispatch, SB/SH fix,
+ DSP ext/ins/lbux lighting, PREF 30 fill, 4px texel prefetch)
 
 ---
  src/gpu/gpu_unai/gpu_inner.h       | 20 +++++++++++++
@@ -13,10 +13,10 @@ Subject: [PATCH] Port X7 E3100 speed patches (jalr dispatch, SB/SH fix, DSP
  5 files changed, 94 insertions(+), 10 deletions(-)
 
 diff --git a/src/gpu/gpu_unai/gpu_inner.h b/src/gpu/gpu_unai/gpu_inner.h
-index 195436d..d4132a7 100644
+index 2d900ff..c539a24 100644
 --- a/src/gpu/gpu_unai/gpu_inner.h
 +++ b/src/gpu/gpu_unai/gpu_inner.h
-@@ -731,6 +731,10 @@ static void gpuPolySpanFn(const gpu_unai_t &gpu_unai, u16 *pDst, u32 count)
+@@ -817,6 +817,10 @@ static void gpuPolySpanFn(const gpu_unai_t &gpu_unai, u16 *pDst, u32 count)
        }
        else
        {
@@ -27,7 +27,7 @@ index 195436d..d4132a7 100644
          if (CF_DITHER)
          {
            r8 = gpu_unai.r8;
-@@ -746,8 +750,24 @@ static void gpuPolySpanFn(const gpu_unai_t &gpu_unai, u16 *pDst, u32 count)
+@@ -832,8 +836,24 @@ static void gpuPolySpanFn(const gpu_unai_t &gpu_unai, u16 *pDst, u32 count)
        }
      }
  
@@ -154,10 +154,10 @@ index 6572455..f9892e7 100644
  					case 0xac000000: // SW
  						ADDIU(MIPSREG_A0, rs, op_imm);
 diff --git a/src/recompiler/mips/recompiler.c b/src/recompiler/mips/recompiler.c
-index 5ac05e9..ec4731e 100644
+index c3250c8..2bed738 100644
 --- a/src/recompiler/mips/recompiler.c
 +++ b/src/recompiler/mips/recompiler.c
-@@ -699,7 +699,7 @@ __asm__ __volatile__ (
+@@ -706,7 +706,7 @@ __asm__ __volatile__ (
  "addiu $sp, $sp, -frame_size                  \n"
  
  // Store const block return address at fixed location in stack frame
@@ -166,7 +166,7 @@ index 5ac05e9..ec4731e 100644
  "sw    $t0, f_off_block_ret_addr($sp)         \n"
  
  // Load $v0 once with psxRegs.pc, blocks will assign new value when returning
-@@ -740,6 +740,7 @@ __asm__ __volatile__ (
+@@ -747,6 +747,7 @@ __asm__ __volatile__ (
  // Infinite loop, blocks return here
  "loop%=:                                      \n"
  "lw    $t3, %[psxRegs_cycle_off]($fp)         \n" // $t3 = psxRegs.cycle
@@ -174,7 +174,7 @@ index 5ac05e9..ec4731e 100644
  "lui   $t1, %%hi(%[psxRecLUT])                \n"
  "srl   $t2, $v0, 16                           \n"
  "sll   $t2, $t2, 2                            \n" // sizeof() psxRecLUT[] elements is 4
-@@ -765,10 +766,16 @@ __asm__ __volatile__ (
+@@ -772,10 +773,16 @@ __asm__ __volatile__ (
  "beqz  $t0, recompile_block%=                 \n"
  "sw    $v0, %[psxRegs_pc_off]($fp)            \n" // <BD> Use BD slot to store new psxRegs.pc val
  
@@ -194,7 +194,7 @@ index 5ac05e9..ec4731e 100644
  
  ////////////////////////////
  //     NON-LOOP CODE:     //
-@@ -864,7 +871,7 @@ __asm__ __volatile__ (
+@@ -871,7 +878,7 @@ __asm__ __volatile__ (
  "addiu $sp, $sp, -frame_size                  \n"
  
  // Store const block return address at fixed location in stack frame
@@ -203,7 +203,7 @@ index 5ac05e9..ec4731e 100644
  "sw    $t0, f_off_block_ret_addr($sp)         \n"
  
  // Load $v0 once with psxRegs.pc, blocks will assign new value when returning
-@@ -905,6 +912,7 @@ __asm__ __volatile__ (
+@@ -912,6 +919,7 @@ __asm__ __volatile__ (
  // Infinite loop, blocks return here
  "loop%=:                                      \n"
  "lw    $t3, %[psxRegs_cycle_off]($fp)         \n" // $t3 = psxRegs.cycle
@@ -211,7 +211,7 @@ index 5ac05e9..ec4731e 100644
  "lw    $t4, %[psxRegs_io_cycle_ctr_off]($fp)  \n" // $t4 = psxRegs.io_cycle_counter
  
  // The block ptrs are mapped virtually to address space allowing lower
-@@ -934,10 +942,16 @@ __asm__ __volatile__ (
+@@ -941,10 +949,16 @@ __asm__ __volatile__ (
  "beqz  $t0, recompile_block%=                 \n"
  "sw    $v0, %[psxRegs_pc_off]($fp)            \n" // <BD> Use BD slot to store new psxRegs.pc val
  

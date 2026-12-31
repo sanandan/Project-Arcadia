@@ -1,0 +1,40 @@
+# Reproducible Upstream Patches & Build Commands (HiChip E3100 MIPS32 74Kc)
+
+All binaries are cross-compiled on macOS Apple Silicon using Project Arcadia's cached Zig 0.13.0 (`Project-Arcadia/build/.zig-0.13.0/zig`).
+
+## 1. `nzeus-emulators` (`patches/nzeus-emulators/`)
+- **Upstream base:** `https://github.com/hedgeg0d/nzeus-emulators` branch `main` @ `b3ce3599`
+- **Patches:** `0001`–`0005` (Items 7a cached GE stretch, 7b Q16.16/Q12 fixed-point audio resampler with zero int32 overflow UB, 7c skip ROM `malloc`/`fread` on `need_fullpath`, `-mfp32` PIE ABI fix).
+- **Build command:**
+  ```bash
+  zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdsp -mdspr2 -O2 -fPIE -pie -s \
+    -Icommon hub/*.c common/*.c -ldl -o nzeus-emulators
+  ```
+
+## 2. `nzeus-pcsx` (`patches/nzeus-pcsx4all/`)
+- **Upstream base:** `https://github.com/hedgeg0d/nzeus-pcsx4all` branch `emulators-integration` @ `379692ad` (preserves `Save state`, `Load state`, `NZ_GAMES_BIOS`, `NZ_SHOW_FPS`, BT audio, and branch-free textured poly spans).
+- **Patches:** `0001` (X7 E3100 patches: `jalr` dynarec dispatch, `SB`/`SH` zero-extend fix, DSP `ext`/`ins`/`lbux` Gouraud/flat texture lighting, `-DNZ_FILL_PFS` `pref 30` fills, `-DGPU_UNAI_TEX_PREFETCH=4`), `0002` (`gpuClearImage` odd-width `w0 == 1` underflow guard).
+- **Build command:** Requires `NZEUS_EMULATORS` pointing to `nzeus-emulators` (`common/`) and static MIPS32 `libz.a` (`-G0 -fno-pic -mno-abicalls`):
+  ```bash
+  make -C nzeus -j8 PGO=0 LTO=1 OPT=-O3 NZEUS_EMULATORS="$NZEUS_EMU" \
+    EXTRA_CFLAGS="-DNZ_FILL_PFS -DGPU_UNAI_TEX_PREFETCH=4" \
+    CC="zig cc -target mipsel-linux-musl -mcpu=mips32r2 -mfp32 -mdspr2 -falign-functions=32 -I$ZLIB_SRC" \
+    CXX="zig c++ -target mipsel-linux-musl -mcpu=mips32r2 -mfp32 -mdspr2 -falign-functions=32 -I$ZLIB_SRC"
+  zig c++ -target mipsel-linux-musl -mcpu=mips32r2 -mfp32 -mdspr2 -falign-functions=32 \
+    -O3 -flto -G0 -fno-pic -mno-abicalls -static -s -Wl,--gc-sections \
+    nzeus/out-ei/obj/*.o libz.a -lm -lpthread -lrt -o nzeus-pcsx
+  ```
+
+## 3. `picodrive_libretro.so` (X7 E3100 build)
+- **Upstream base:** `libretro/picodrive` (`eaeea47`)
+- **Build command:**
+  ```bash
+  make -f Makefile.libretro -j8 platform=unix ARCH=mipsel \
+    CC="zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -fomit-frame-pointer -DMIPS_USE_SYNCI" \
+    CXX="zig c++ -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -fomit-frame-pointer -DMIPS_USE_SYNCI" \
+    CC_AS="zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2" \
+    AR="zig ar" LDFLAGS="-shared -s -Wl,-Bsymbolic -falign-functions=32"
+  ```
+
+## 4. `snes9x2005_libretro.so` (X7 E3100 build)
+- Built with `-target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -falign-functions=32` and `lld --symbol-ordering-file=patches/snes9x2005/functions.lld.txt`.

@@ -1,7 +1,7 @@
 From 7d9a32e03553baff148975b5d684f9acc8a998e9 Mon Sep 17 00:00:00 2001
 From: Shivakumar Anandan <shivakumar.anandan@outlook.com>
 Date: Thu, 31 Dec 2026 20:58:31 +0530
-Subject: [PATCH 1/4] perf(ge): write frames to cached hw_ge_buffer + sync and
+Subject: [PATCH 1/5] perf(ge): write frames to cached hw_ge_buffer + sync and
  stretch directly from buffer (7a)
 
 ---

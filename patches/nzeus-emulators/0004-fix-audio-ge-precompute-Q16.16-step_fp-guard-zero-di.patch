@@ -1,7 +1,7 @@
 From 994770c08c3b2ca6339e64369fcbcdbe6ec8c283 Mon Sep 17 00:00:00 2001
 From: Shivakumar Anandan <shivakumar.anandan@outlook.com>
 Date: Thu, 31 Dec 2026 21:23:26 +0530
-Subject: [PATCH 4/4] fix(audio,ge): precompute Q16.16 step_fp, guard zero
+Subject: [PATCH 4/5] fix(audio,ge): precompute Q16.16 step_fp, guard zero
  dims, match Debian mipsel PIE -mfp32 ABI
 
 ---
