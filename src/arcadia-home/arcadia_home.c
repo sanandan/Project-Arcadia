@@ -429,7 +429,7 @@ static void trim_nl(char *s) {
 }
 
 static void load_console_conf(void) {
-    /* 0. Seed SoC-specific defaults from compiled platform HAL (src/platform/*.c) */
+    /* 0. Seed SoC-specific defaults from compiled platform HAL (src/platform) */
     const ArcadiaPlatform *plat = arcadia_platform_info();
     if (plat) {
         if (plat->default_name) snprintf(g_console_product, sizeof g_console_product, "%s", plat->default_name);

@@ -1,7 +1,7 @@
 # Project Arcadia Install Guide
 
 > [!TIP]
-> Back to [Main README](../README.md) | [Hardware Ports](../ports/README.md) | [Website](https://mehuljain866.github.io/Project-Arcadia/) | [Latest Release (`v2.1.6`)](https://github.com/mehuljain866/Project-Arcadia/releases/tag/v2.1.6)
+> Back to [Main README](../README.md) | [Hardware Ports](../ports/README.md) | [Website](https://mehuljain866.github.io/Project-Arcadia/) | [Latest Release (`v2.2`)](https://github.com/mehuljain866/Project-Arcadia/releases/tag/v2.2)
 
 ---
 
@@ -30,14 +30,14 @@ Pick the chip inside your handheld. **Never mix files across processors.**
 
 1. Download **[`Project.Arcadia.Manager.exe` (`v2.2.1`)](https://github.com/mehuljain866/Project-Arcadia/releases/latest/download/Project.Arcadia.Manager.exe)** (or run **`update.bat`**).
 2. Plug in your Arcadia SD card and click **Update OS (Keep Data)**.
-3. It downloads `nzroot.img.gz` from [`v2.1.5`](https://github.com/mehuljain866/Project-Arcadia/releases/tag/v2.1.5), verifies SHA-256 (`5340410bafad556c29a01bf30c7170a6fcf3b08a1ebd77bb500ba00f0c73aad3`), updates only `nzroot.img`, and keeps all ROMs, covers, saves, music, and photos intact.
+3. It downloads `nzroot.img.gz` from [`v2.2`](https://github.com/mehuljain866/Project-Arcadia/releases/tag/v2.2), verifies SHA-256 (`4782013b0d12d8f71afa4c364ae8ef30a41f063fb7b93228902ddb4f6efc8d03`), updates only `nzroot.img`, and keeps all ROMs, covers, saves, music, and photos intact.
 
 ### First-time install (stock card or blank spare SD card)
 
 1. **Easiest (one-click inside Manager):** Open **[`Project.Arcadia.Manager.exe` (`v2.2.1`)](https://github.com/mehuljain866/Project-Arcadia/releases/latest/download/Project.Arcadia.Manager.exe)**, select **HiChip E3100**, and click **Install / Reinstall OS** (or **New Blank SD Card**). It offers a full read-only `.img` SD backup first, then automatically downloads `Arcadia-OS.zip`, `nzroot.img.gz` (`v2.2`, SHA-256 verified), and `nzdata.img` (`v2.0`) straight from GitHub.
 2. **Manual alternative:** Download these 3 files:
    - **[`Arcadia-OS.zip`](https://github.com/mehuljain866/Project-Arcadia/releases/download/v2.2/Arcadia-OS.zip)** from `v2.2` *(includes `Project.Arcadia.Manager.exe` `v2.2.1`, all 10 `.bat` scripts, `more\installer\*`, `card\cubegm\*`, `Arcadia-OS-Guide.pdf`)*
-   - **[`nzroot.img.gz`](https://github.com/mehuljain866/Project-Arcadia/releases/download/v2.1.5/nzroot.img.gz)** from `v2.1.5` *(extract to `nzroot.img`)*
+   - **[`nzroot.img.gz`](https://github.com/mehuljain866/Project-Arcadia/releases/download/v2.2/nzroot.img.gz)** from `v2.2` *(extract to `nzroot.img`)*
    - **[`nzdata.img`](https://github.com/mehuljain866/Project-Arcadia/releases/download/v2.0/nzdata.img)** from `v2.0` *(needed once for first-time installs)*
 2. Extract `Arcadia-OS.zip` to a folder on Windows 10/11.
 3. Place both extracted files (**`nzroot.img`** and **`nzdata.img`**) inside **`card\nzeus\`** in that extracted folder.

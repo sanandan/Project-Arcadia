@@ -64,7 +64,7 @@ function Save-SquareCover([byte[]]$bytes, [string]$outPath) {
     $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
     $srcMin = [Math]::Min($img.Width, $img.Height)
-    $sx = [int](($img.Width - $srcMin) / 2); $sy = [int]($img.Height - $srcMin) / 2
+    $sx = [int](($img.Width - $srcMin) / 2); $sy = [int](($img.Height - $srcMin) / 2)
     $g.DrawImage($img, (New-Object System.Drawing.Rectangle(0, 0, 200, 200)), (New-Object System.Drawing.Rectangle($sx, $sy, $srcMin, $srcMin)), [System.Drawing.GraphicsUnit]::Pixel)
     $g.Dispose(); $img.Dispose(); $ms.Dispose()
     $bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)

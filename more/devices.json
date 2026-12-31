@@ -1,10 +1,10 @@
 {
   "schema": 2,
-  "updated": "2026-12-29",
+  "updated": "2026-04-12",
   "devices": [
     {
       "id": "r36s-hichip-128",
-      "name": "R36S V2.7 Clone (HiChip E3100 · 128 MB · MIPS)",
+      "name": "R36S V2.7 Clone (HiChip E3100 · 128 MB · MIPS · Protected)",
       "soc": "HiChip E3100 (MIPS 74Kc, 1-core @ 900 MHz)",
       "architecture": "mipsel",
       "ram_mb": 128,
@@ -12,7 +12,7 @@
       "installation_type": "full-image",
       "support_status": "hardware-tested",
       "hardware_tested": true,
-      "compatible_base_os": ["Arcadia OS v2.1.5 (nzeus-deck linux-hichip)"],
+      "compatible_base_os": ["Arcadia OS v2.2 (nzeus-deck linux-hichip)"],
       "display_variants": ["3.5\" 640x480 IPS (HC16E3100V20)"],
       "capabilities": {
         "vulkan": "none",
@@ -26,7 +26,33 @@
       "native_base_rel": "store/native/",
       "overlay_dir": "ports/r36s-hichip",
       "native_games": ["2048.arc", "blocks.arc", "breaker.arc", "mines.arc", "skyhop.arc", "snake.arc"],
-      "notes": "Primary hardware-tested Arcadia OS release. Full installer, safe updater, card unlock, and rollback tools apply only to this target."
+      "notes": "Primary hardware-tested Arcadia OS release (ChaCha20 advapi32.dll + scrambled MBR)."
+    },
+    {
+      "id": "r36s-hichip-unlocked-128",
+      "name": "R36S V2.6 / Unlocked V2.7 Clone (HiChip E3100 · 128 MB · MIPS · Open MBR)",
+      "soc": "HiChip E3100 (MIPS 74Kc, 1-core @ 900 MHz)",
+      "architecture": "mipsel",
+      "ram_mb": 128,
+      "gpu": "None (software /dev/fb0)",
+      "installation_type": "full-image",
+      "support_status": "currently-working-on",
+      "hardware_tested": true,
+      "compatible_base_os": ["Arcadia OS v2.2 (plain uImage + open FAT32 MBR)"],
+      "display_variants": ["3.5\" 640x480 IPS (HC16E3100V20 / R36SX V2.6)"],
+      "capabilities": {
+        "vulkan": "none",
+        "usb_gadget": true,
+        "scrambled_boot_sector": false,
+        "speaker_sysfs": true
+      },
+      "max_system": "PS1 (selected) + J2ME",
+      "j2me_engine": "MIPS32 JIT",
+      "j2me_core_rel": "store/j2me/nano_j2me_libretro.so",
+      "native_base_rel": "store/native/",
+      "overlay_dir": "ports/r36s-hichip",
+      "native_games": ["2048.arc", "blocks.arc", "breaker.arc", "mines.arc", "skyhop.arc", "snake.arc"],
+      "notes": "Unlocked plain-uImage bootloader (cubegm/vmlinux.uImage + avp.uImage) on a standard open FAT32 MBR. Never scramble sector 0."
     },
     {
       "id": "r36s-a33-512",
