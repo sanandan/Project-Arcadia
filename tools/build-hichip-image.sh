@@ -155,6 +155,11 @@ if [ "$OS" = "Linux" ] && command -v mount >/dev/null 2>&1; then
         sudo chown 0:0 "$MNT/usr/local/lib/nzeus/deck-bin/nzeus-video"
     fi
 
+    sudo mkdir -p "$MNT/usr/local/sbin"
+    sudo cp "$ROOT/src/system/nzeus-zram" "$MNT/usr/local/sbin/nzeus-zram"
+    sudo chmod 0755 "$MNT/usr/local/sbin/nzeus-zram"
+    sudo chown 0:0 "$MNT/usr/local/sbin/nzeus-zram"
+
     sudo cp "$VER_TMP" "$MNT/etc/arcadia-version"
     sudo chmod 0644 "$MNT/etc/arcadia-version"
     sudo cp "$VER_TMP" "$MNT/usr/local/share/arcadia/VERSION"
@@ -200,6 +205,7 @@ else
     if "$DEBUGFS" -R "stat /usr/local/lib/nzeus/deck-bin" "$WORK_IMG" 2>&1 | grep -q "Type: directory"; then
         debugfs_put "$ROOT/src/system/nzeus-video" "/usr/local/lib/nzeus/deck-bin/nzeus-video" "0100755"
     fi
+    debugfs_put "$ROOT/src/system/nzeus-zram" "/usr/local/sbin/nzeus-zram" "0100755"
 
     debugfs_put "$VER_TMP" "/etc/arcadia-version" "0100644"
     if "$DEBUGFS" -R "stat /usr/local/share/arcadia" "$WORK_IMG" 2>&1 | grep -q "Type: directory"; then

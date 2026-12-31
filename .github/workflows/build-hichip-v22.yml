@@ -117,6 +117,13 @@ jobs:
             sudo chown 0:0 "$MNT/usr/local/lib/nzeus/deck-bin/nzeus-video"
           fi
 
+          # Install fixed nzeus-zram (waits for AVP memory release + recalculates vm.min_free_kbytes)
+          sudo mkdir -p "$MNT/usr/local/sbin"
+          sudo cp "src/system/nzeus-zram" "$MNT/usr/local/sbin/nzeus-zram"
+          sudo chmod 0755 "$MNT/usr/local/sbin/nzeus-zram"
+          sudo chown 0:0 "$MNT/usr/local/sbin/nzeus-zram"
+          echo "Installed: $MNT/usr/local/sbin/nzeus-zram" | tee -a "$REPORT"
+
           # Update version markers cleanly
           echo "2.2.2" | sudo tee "$MNT/etc/arcadia-version" >/dev/null
           sudo chmod 0644 "$MNT/etc/arcadia-version"

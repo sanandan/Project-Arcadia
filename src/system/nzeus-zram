@@ -1,0 +1,74 @@
+#!/bin/sh
+# nzeus-zram - compressed swap in RAM (zram), sized to half of post-AVP-release RAM (~57 MiB).
+#
+# Fixes the boot-order race where nzeus-zram ran before nzeus-ram finished releasing
+# ~79 MiB from the AVP co-processor (leaving only ~17 MiB zram instead of ~57 MiB),
+# and recalculates /proc/sys/vm/min_free_kbytes = int(sqrt(MemTotal_KiB * 16)) (~1370 KiB).
+#
+# Works with dash, bash and BusyBox ash. NZ_* variables: PC test only.
+SYS=${NZ_SYS:-/sys}
+PROC=${NZ_PROC:-/proc}
+DEV=${NZ_ZRAM_DEV:-/dev/zram0}
+Z=$SYS/block/zram0
+WAIT_MAX=${NZ_ZRAM_WAIT_LOOPS:-40} # 40 * 0.5s = 20s max wait for nzeus-ram AVP release
+
+read_mem_kib() {
+    awk '/^MemTotal:/ { print $2 }' "$PROC/meminfo" 2>/dev/null
+}
+
+# Wait cleanly for nzeus-ram to finish releasing AVP memory (>64 MiB) before sizing zram
+mem=$(read_mem_kib)
+n=0
+while [ "$n" -lt "$WAIT_MAX" ]; do
+    case "$mem" in ''|*[!0-9]*) break ;; esac
+    if [ "$mem" -ge 65536 ]; then
+        break
+    fi
+    sleep 0.5 2>/dev/null || sleep 1
+    mem=$(read_mem_kib)
+    n=$((n + 1))
+done
+
+case "$mem" in ''|*[!0-9]*) echo "zram: cannot read MemTotal"; exit 0 ;; esac
+size=$((mem / 2))
+test "$size" -ge 4096 || { echo "zram: only ${mem} KiB RAM?"; exit 0; }
+
+# Recalculate vm.min_free_kbytes for post-AVP MemTotal: int(sqrt(MemTotal_KiB * 16)) (~1370 KiB)
+if [ -w "$PROC/sys/vm/min_free_kbytes" ]; then
+    min_free=$(awk -v m="$mem" 'BEGIN { v = int(sqrt(m * 16)); if (v < 512) v = 512; if (v > 4096) v = 4096; print v }')
+    echo "$min_free" > "$PROC/sys/vm/min_free_kbytes" 2>/dev/null || true
+fi
+
+test -w "$Z/disksize" || { echo "zram: this kernel has no zram0 (CONFIG_ZRAM): no swap"; exit 0; }
+
+# If zram0 is already active but undersized (e.g. early initramfs sized it at ~17 MiB before AVP release)
+# and currently unused, safely resize it to half of post-release RAM.
+if grep -q '^/dev/zram0 ' "$PROC/swaps" 2>/dev/null; then
+    cur_bytes=$(cat "$Z/disksize" 2>/dev/null)
+    cur_kib=$(( ${cur_bytes:-0} / 1024 ))
+    want_thresh=$(( (size * 3) / 4 ))
+    used_kib=$(awk '$1 == "/dev/zram0" { print $4 }' "$PROC/swaps" 2>/dev/null)
+    if [ "$cur_kib" -ge "$want_thresh" ]; then
+        echo "zram: already on (${cur_kib} KiB)"
+        exit 0
+    fi
+    if [ "${used_kib:-1}" -eq 0 ] && swapoff "$DEV" 2>/dev/null; then
+        echo 1 > "$Z/reset" 2>/dev/null || true
+    else
+        echo "zram: already on (${cur_kib} KiB, in use — left alone)"
+        exit 0
+    fi
+fi
+
+if test "$(cat "$Z/disksize" 2>/dev/null)" != 0; then
+    echo "zram: zram0 is already set up for something else: left alone"
+    exit 0
+fi
+
+echo "${size}K" > "$Z/disksize" || { echo "zram: the kernel refused size ${size}K"; exit 0; }
+if mkswap "$DEV" > /dev/null && swapon -p 100 "$DEV"; then
+    echo "zram: ${size} KiB compressed swap on (half of ${mem} KiB, min_free_kbytes=${min_free:-unchanged})"
+else
+    echo "zram: mkswap/swapon failed"
+fi
+exit 0

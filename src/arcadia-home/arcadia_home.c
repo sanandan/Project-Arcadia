@@ -7221,7 +7221,12 @@ static void launch_game_path(const char *path, int cidx) {
         const char *rel = CONSOLES[cidx].core_rel;
         if (!strcmp(cid, "pico8") && ext && !strcasecmp(ext, ".tic"))
             rel = "retro-tic80/tic80_libretro.so";
-        if (!find_core_path(rel, core_path, sizeof core_path)) {
+        /* Allow optional SD-card PicoDrive drop-in for Mega Drive (delete file to revert to Genesis Plus GX) */
+        if (!strcmp(cid, "megadrive") &&
+            access("/sdcard/nzeus/games/cores/retro-picodrive/picodrive_libretro.so", R_OK) == 0) {
+            snprintf(core_path, sizeof core_path, "/sdcard/nzeus/games/cores/retro-picodrive/picodrive_libretro.so");
+        }
+        if (!core_path[0] && !find_core_path(rel, core_path, sizeof core_path)) {
             /* Alternate core fallbacks for multi-core systems (N64, DS, PSP) */
             if (!strcmp(cid, "n64"))
                 find_core_path("retro-mupen64plus-next/mupen64plus_next_libretro.so", core_path, sizeof core_path);
@@ -7272,6 +7277,9 @@ static void launch_game_path(const char *path, int cidx) {
         setenv("NZ_GAMES_SAVES", "/data/nzeus/deck/nzeus/games/saves", 1);
         setenv("NZ_GAMES_CORES", "/sdcard/nzeus/games/cores", 1);
         setenv("ARCADIA_DARK", g_dark ? "1" : "0", 1);
+        /* Enable automatic frameskip for gpSP (GBA) unless caller already configured NZ_RETRO_OPTS */
+        if (!strcmp(cid, "gba") && !getenv("NZ_RETRO_OPTS"))
+            setenv("NZ_RETRO_OPTS", "gpsp_frameskip=auto", 0);
         if (is_psx) {
             execl(pcsx_bin, "nzeus-pcsx", "-iso", path, (char *)NULL);
         } else if (is_native) {
