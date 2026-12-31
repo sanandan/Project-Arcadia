@@ -114,8 +114,9 @@ static uint64_t virt_now_ns_locked(uint64_t rnow) {
         g_base_virt_ns = rnow;
         return rnow;
     }
-    double mult = (double)g_ff_levels[g_ff_idx];
     uint64_t delta = (rnow >= g_base_real_ns) ? (rnow - g_base_real_ns) : 0;
+    if (g_ff_idx == 0) return g_base_virt_ns + delta;
+    double mult = (double)g_ff_levels[g_ff_idx];
     return g_base_virt_ns + (uint64_t)((double)delta * mult);
 }
 
@@ -238,10 +239,10 @@ static void draw_badge_locked(uint64_t rnow) {
     int bx = (int)g_fb_w - bw - 12;
     int by = 10;
 
-    /* Neo-Brutalist pill colors: bright yellow for active FF, cool gray for 1x flash */
-    uint32_t bg32  = (g_ff_idx > 0) ? 0x00FFE047u : 0x00E4E6ECu;
+    /* Neo-Brutalist pill colors: bright yellow for active FF, cool gray for 1x flash (0xFF alpha for 32bpp ARGB) */
+    uint32_t bg32  = (g_ff_idx > 0) ? 0xFFFFE047u : 0xFFE4E6ECu;
     uint16_t bg16  = (g_ff_idx > 0) ? 0xFF08u     : 0xE73Du;
-    uint32_t ink32 = 0x00111111u;
+    uint32_t ink32 = 0xFF111111u;
     uint16_t ink16 = 0x0842u;
 
     /* Hard offset shadow (2px) */
@@ -509,7 +510,7 @@ int clock_nanosleep(clockid_t clk_id, int flags, const struct timespec *req, str
     } else {
         vdiff = ts_to_ns(req);
     }
-    uint64_t rsleep = (uint64_t)((double)vdiff / (double)mult);
+    uint64_t rsleep = (mult <= 1.0f) ? vdiff : (uint64_t)((double)vdiff / (double)mult);
     if (rsleep == 0) return 0;
     struct timespec rts;
     ns_to_ts(rsleep, &rts);
