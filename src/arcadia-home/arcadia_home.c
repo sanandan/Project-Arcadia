@@ -2797,6 +2797,15 @@ static void rebuild_active_consoles(void) {
     g_console_filter = 0;
 }
 
+static uint32_t get_game_size_kb(GameEntry *g) {
+    if (!g) return 0;
+    if (g->size_kb == 0 && g->path[0]) {
+        struct stat st;
+        if (stat(g->path, &st) == 0) g->size_kb = (uint32_t)(st.st_size / 1024);
+    }
+    return g->size_kb;
+}
+
 static void scan_games(void) {
     g_game_count = 0;
     const char *bases[] = { "/sdcard/nzeus/games/roms", "/data/nzeus/games/roms", NULL };
@@ -2815,8 +2824,6 @@ static void scan_games(void) {
                 snprintf(g->path, sizeof g->path, "%s/%s", dir_path, de->d_name);
                 clean_title(de->d_name, g->title, sizeof g->title, g->stem, sizeof g->stem);
                 g->console_idx = c;
-                struct stat st;
-                if (stat(g->path, &st) == 0) g->size_kb = (uint32_t)(st.st_size / 1024);
             }
             closedir(d);
             break;
@@ -4120,7 +4127,8 @@ static void render_options_modal(const Theme *th) {
     }
     draw_text_clipped(lx, ly + 174, g->title, 1, th->text, 255, 175);
     char meta[64];
-    snprintf(meta, sizeof meta, "%s  |  %u.%u MB", CONSOLES[g->console_idx].label, g->size_kb / 1024, (g->size_kb % 1024) / 103);
+    uint32_t sz_kb = get_game_size_kb(g);
+    snprintf(meta, sizeof meta, "%s  |  %u.%u MB", CONSOLES[g->console_idx].label, sz_kb / 1024, (sz_kb % 1024) / 103);
     fill_rrect(lx, ly + 202, 160, 24, 12, th->chip_bg, 255);
     draw_text_centered_sz(lx + 80, ly + 205, meta, 0, th->text, 255, 148);
     char pt[48];
@@ -8124,7 +8132,7 @@ static void handle_key_ex(int code, int down, int is_repeat) {
                         snprintf(g_info_title, sizeof g_info_title, "%s", g->title);
                         g_info_count = 5;
                         snprintf(g_info_lines[0], 96, "System: %s", CONSOLES[g->console_idx].label);
-                        snprintf(g_info_lines[1], 96, "Size: %u KB", g->size_kb);
+                        snprintf(g_info_lines[1], 96, "Size: %u KB", get_game_size_kb(g));
                         char ptbuf[48]; format_playtime(g->playtime_sec, ptbuf, sizeof ptbuf);
                         snprintf(g_info_lines[2], 96, "Playtime: %s", ptbuf);
                         snprintf(g_info_lines[3], 96, "Cover: %s", g->cover ? "Loaded" : "Missing (run sync-covers)");
