@@ -7734,11 +7734,11 @@ static void launch_game_path(const char *path, int cidx) {
                         snprintf(tp, sizeof tp, "%s/thumb.png", sdir);
                         capture_fb_thumb_png(tp, 160, 120);
                     }
-                    /* SIGTERM first so emulator can flush saves/states cleanly */
+                    /* SIGTERM first so emulator can flush saves/states cleanly (10ms poll, 1.5s total) */
                     kill(pid, SIGTERM);
-                    for (int w = 0; w < 15; w++) {
+                    for (int w = 0; w < 150; w++) {
                         if (waitpid(pid, NULL, WNOHANG) > 0) goto game_done;
-                        usleep(100000);
+                        usleep(10000);
                     }
                     kill(pid, SIGKILL);
                     waitpid(pid, NULL, 0);
