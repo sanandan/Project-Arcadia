@@ -1,7 +1,7 @@
 From ac9c9133e6bf5119055989550b38ab80e88a0bba Mon Sep 17 00:00:00 2001
 From: MarsInsanity <53840971+MarsInsanity@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 17:04:49 -0800
-Subject: [PATCH 4/4] mips dynarec: give C the constant address of a HW
+Subject: [PATCH 4/9] mips dynarec: give C the constant address of a HW
  register access
 
 A load whose LUI sets its own base (lui v0,0x1f80; lw v0,0x1814(v0)) is

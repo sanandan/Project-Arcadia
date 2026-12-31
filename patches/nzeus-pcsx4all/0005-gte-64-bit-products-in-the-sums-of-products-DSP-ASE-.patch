@@ -1,0 +1,165 @@
+From 2f81093b9379a8dacae90d0e09a9874fbcc4ca66 Mon Sep 17 00:00:00 2001
+From: MarsInsanity <53840971+MarsInsanity@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 20:12:20 -0800
+Subject: [PATCH 5/9] gte: 64-bit products in the sums of products, DSP ASE for
+ gte.c
+
+The matrix and lighting sums added 32-bit products to a 64-bit total, so
+GCC built every sum out of 32-bit halves with carry checks. Widen each
+product instead (the operands are 16-bit, so the values are the same) and
+build gte.c with -mdspr2, where GCC accumulates the sums with madd in
+HI/LO. The R36SX's 74Kc has DSP ASE rev 2 and the kernel saves its state.
+
+Same RAM and VRAM contents after 1200 frames; +0.7% to +1.9% on the
+R36SX. -mdspr2 for the whole program did no better.
+---
+ src/gte.c | 72 +++++++++++++++++++++++++++----------------------------
+ 1 file changed, 36 insertions(+), 36 deletions(-)
+
+diff --git a/src/gte.c b/src/gte.c
+index 75295aa..668a5ff 100644
+--- a/src/gte.c
++++ b/src/gte.c
+@@ -404,9 +404,9 @@ void gteRTPS(void) {
+ #endif
+ 	gteFLAG = 0;
+ 
+-	gteMAC1 = A1((((s64)gteTRX << 12) + (gteR11 * gteVX0) + (gteR12 * gteVY0) + (gteR13 * gteVZ0)) >> 12);
+-	gteMAC2 = A2((((s64)gteTRY << 12) + (gteR21 * gteVX0) + (gteR22 * gteVY0) + (gteR23 * gteVZ0)) >> 12);
+-	gteMAC3 = A3((((s64)gteTRZ << 12) + (gteR31 * gteVX0) + (gteR32 * gteVY0) + (gteR33 * gteVZ0)) >> 12);
++	gteMAC1 = A1((((s64)gteTRX << 12) + ((s64)gteR11 * gteVX0) + ((s64)gteR12 * gteVY0) + ((s64)gteR13 * gteVZ0)) >> 12);
++	gteMAC2 = A2((((s64)gteTRY << 12) + ((s64)gteR21 * gteVX0) + ((s64)gteR22 * gteVY0) + ((s64)gteR23 * gteVZ0)) >> 12);
++	gteMAC3 = A3((((s64)gteTRZ << 12) + ((s64)gteR31 * gteVX0) + ((s64)gteR32 * gteVY0) + ((s64)gteR33 * gteVZ0)) >> 12);
+ 	gteIR1 = limB1(gteMAC1, 0);
+ 	gteIR2 = limB2(gteMAC2, 0);
+ 	gteIR3 = limB3(gteMAC3, 0);
+@@ -444,9 +444,9 @@ void gteRTPT(void) {
+ 		vx = VX(v);
+ 		vy = VY(v);
+ 		vz = VZ(v);
+-		gteMAC1 = A1((((s64)gteTRX << 12) + (gteR11 * vx) + (gteR12 * vy) + (gteR13 * vz)) >> 12);
+-		gteMAC2 = A2((((s64)gteTRY << 12) + (gteR21 * vx) + (gteR22 * vy) + (gteR23 * vz)) >> 12);
+-		gteMAC3 = A3((((s64)gteTRZ << 12) + (gteR31 * vx) + (gteR32 * vy) + (gteR33 * vz)) >> 12);
++		gteMAC1 = A1((((s64)gteTRX << 12) + ((s64)gteR11 * vx) + ((s64)gteR12 * vy) + ((s64)gteR13 * vz)) >> 12);
++		gteMAC2 = A2((((s64)gteTRY << 12) + ((s64)gteR21 * vx) + ((s64)gteR22 * vy) + ((s64)gteR23 * vz)) >> 12);
++		gteMAC3 = A3((((s64)gteTRZ << 12) + ((s64)gteR31 * vx) + ((s64)gteR32 * vy) + ((s64)gteR33 * vz)) >> 12);
+ 		gteIR1 = limB1(gteMAC1, 0);
+ 		gteIR2 = limB2(gteMAC2, 0);
+ 		gteIR3 = limB3(gteMAC3, 0);
+@@ -478,9 +478,9 @@ void gteMVMVA(u32 gteop) {
+ #endif
+ 	gteFLAG = 0;
+ 
+-	gteMAC1 = A1((((s64)CV1(cv) << 12) + (MX11(mx) * vx) + (MX12(mx) * vy) + (MX13(mx) * vz)) >> shift);
+-	gteMAC2 = A2((((s64)CV2(cv) << 12) + (MX21(mx) * vx) + (MX22(mx) * vy) + (MX23(mx) * vz)) >> shift);
+-	gteMAC3 = A3((((s64)CV3(cv) << 12) + (MX31(mx) * vx) + (MX32(mx) * vy) + (MX33(mx) * vz)) >> shift);
++	gteMAC1 = A1((((s64)CV1(cv) << 12) + ((s64)MX11(mx) * vx) + ((s64)MX12(mx) * vy) + ((s64)MX13(mx) * vz)) >> shift);
++	gteMAC2 = A2((((s64)CV2(cv) << 12) + ((s64)MX21(mx) * vx) + ((s64)MX22(mx) * vy) + ((s64)MX23(mx) * vz)) >> shift);
++	gteMAC3 = A3((((s64)CV3(cv) << 12) + ((s64)MX31(mx) * vx) + ((s64)MX32(mx) * vy) + ((s64)MX33(mx) * vz)) >> shift);
+ 
+ 	gteIR1 = limB1(gteMAC1, lm);
+ 	gteIR2 = limB2(gteMAC2, lm);
+@@ -542,15 +542,15 @@ void gteNCCS(void) {
+ #endif
+ 	gteFLAG = 0;
+ 
+-	gteMAC1 = ((s64)(gteL11 * gteVX0) + (gteL12 * gteVY0) + (gteL13 * gteVZ0)) >> 12;
+-	gteMAC2 = ((s64)(gteL21 * gteVX0) + (gteL22 * gteVY0) + (gteL23 * gteVZ0)) >> 12;
+-	gteMAC3 = ((s64)(gteL31 * gteVX0) + (gteL32 * gteVY0) + (gteL33 * gteVZ0)) >> 12;
++	gteMAC1 = ((s64)((s64)gteL11 * gteVX0) + ((s64)gteL12 * gteVY0) + ((s64)gteL13 * gteVZ0)) >> 12;
++	gteMAC2 = ((s64)((s64)gteL21 * gteVX0) + ((s64)gteL22 * gteVY0) + ((s64)gteL23 * gteVZ0)) >> 12;
++	gteMAC3 = ((s64)((s64)gteL31 * gteVX0) + ((s64)gteL32 * gteVY0) + ((s64)gteL33 * gteVZ0)) >> 12;
+ 	gteIR1 = limB1(gteMAC1, 1);
+ 	gteIR2 = limB2(gteMAC2, 1);
+ 	gteIR3 = limB3(gteMAC3, 1);
+-	gteMAC1 = A1((((s64)gteRBK << 12) + (gteLR1 * gteIR1) + (gteLR2 * gteIR2) + (gteLR3 * gteIR3)) >> 12);
+-	gteMAC2 = A2((((s64)gteGBK << 12) + (gteLG1 * gteIR1) + (gteLG2 * gteIR2) + (gteLG3 * gteIR3)) >> 12);
+-	gteMAC3 = A3((((s64)gteBBK << 12) + (gteLB1 * gteIR1) + (gteLB2 * gteIR2) + (gteLB3 * gteIR3)) >> 12);
++	gteMAC1 = A1((((s64)gteRBK << 12) + ((s64)gteLR1 * gteIR1) + ((s64)gteLR2 * gteIR2) + ((s64)gteLR3 * gteIR3)) >> 12);
++	gteMAC2 = A2((((s64)gteGBK << 12) + ((s64)gteLG1 * gteIR1) + ((s64)gteLG2 * gteIR2) + ((s64)gteLG3 * gteIR3)) >> 12);
++	gteMAC3 = A3((((s64)gteBBK << 12) + ((s64)gteLB1 * gteIR1) + ((s64)gteLB2 * gteIR2) + ((s64)gteLB3 * gteIR3)) >> 12);
+ 	gteIR1 = limB1(gteMAC1, 1);
+ 	gteIR2 = limB2(gteMAC2, 1);
+ 	gteIR3 = limB3(gteMAC3, 1);
+@@ -582,15 +582,15 @@ void gteNCCT(void) {
+ 		vx = VX(v);
+ 		vy = VY(v);
+ 		vz = VZ(v);
+-		gteMAC1 = ((s64)(gteL11 * vx) + (gteL12 * vy) + (gteL13 * vz)) >> 12;
+-		gteMAC2 = ((s64)(gteL21 * vx) + (gteL22 * vy) + (gteL23 * vz)) >> 12;
+-		gteMAC3 = ((s64)(gteL31 * vx) + (gteL32 * vy) + (gteL33 * vz)) >> 12;
++		gteMAC1 = ((s64)((s64)gteL11 * vx) + ((s64)gteL12 * vy) + ((s64)gteL13 * vz)) >> 12;
++		gteMAC2 = ((s64)((s64)gteL21 * vx) + ((s64)gteL22 * vy) + ((s64)gteL23 * vz)) >> 12;
++		gteMAC3 = ((s64)((s64)gteL31 * vx) + ((s64)gteL32 * vy) + ((s64)gteL33 * vz)) >> 12;
+ 		gteIR1 = limB1(gteMAC1, 1);
+ 		gteIR2 = limB2(gteMAC2, 1);
+ 		gteIR3 = limB3(gteMAC3, 1);
+-		gteMAC1 = A1((((s64)gteRBK << 12) + (gteLR1 * gteIR1) + (gteLR2 * gteIR2) + (gteLR3 * gteIR3)) >> 12);
+-		gteMAC2 = A2((((s64)gteGBK << 12) + (gteLG1 * gteIR1) + (gteLG2 * gteIR2) + (gteLG3 * gteIR3)) >> 12);
+-		gteMAC3 = A3((((s64)gteBBK << 12) + (gteLB1 * gteIR1) + (gteLB2 * gteIR2) + (gteLB3 * gteIR3)) >> 12);
++		gteMAC1 = A1((((s64)gteRBK << 12) + ((s64)gteLR1 * gteIR1) + ((s64)gteLR2 * gteIR2) + ((s64)gteLR3 * gteIR3)) >> 12);
++		gteMAC2 = A2((((s64)gteGBK << 12) + ((s64)gteLG1 * gteIR1) + ((s64)gteLG2 * gteIR2) + ((s64)gteLG3 * gteIR3)) >> 12);
++		gteMAC3 = A3((((s64)gteBBK << 12) + ((s64)gteLB1 * gteIR1) + ((s64)gteLB2 * gteIR2) + ((s64)gteLB3 * gteIR3)) >> 12);
+ 		gteIR1 = limB1(gteMAC1, 1);
+ 		gteIR2 = limB2(gteMAC2, 1);
+ 		gteIR3 = limB3(gteMAC3, 1);
+@@ -616,15 +616,15 @@ void gteNCDS(void) {
+ #endif
+ 	gteFLAG = 0;
+ 
+-	gteMAC1 = ((s64)(gteL11 * gteVX0) + (gteL12 * gteVY0) + (gteL13 * gteVZ0)) >> 12;
+-	gteMAC2 = ((s64)(gteL21 * gteVX0) + (gteL22 * gteVY0) + (gteL23 * gteVZ0)) >> 12;
+-	gteMAC3 = ((s64)(gteL31 * gteVX0) + (gteL32 * gteVY0) + (gteL33 * gteVZ0)) >> 12;
++	gteMAC1 = ((s64)((s64)gteL11 * gteVX0) + ((s64)gteL12 * gteVY0) + ((s64)gteL13 * gteVZ0)) >> 12;
++	gteMAC2 = ((s64)((s64)gteL21 * gteVX0) + ((s64)gteL22 * gteVY0) + ((s64)gteL23 * gteVZ0)) >> 12;
++	gteMAC3 = ((s64)((s64)gteL31 * gteVX0) + ((s64)gteL32 * gteVY0) + ((s64)gteL33 * gteVZ0)) >> 12;
+ 	gteIR1 = limB1(gteMAC1, 1);
+ 	gteIR2 = limB2(gteMAC2, 1);
+ 	gteIR3 = limB3(gteMAC3, 1);
+-	gteMAC1 = A1((((s64)gteRBK << 12) + (gteLR1 * gteIR1) + (gteLR2 * gteIR2) + (gteLR3 * gteIR3)) >> 12);
+-	gteMAC2 = A2((((s64)gteGBK << 12) + (gteLG1 * gteIR1) + (gteLG2 * gteIR2) + (gteLG3 * gteIR3)) >> 12);
+-	gteMAC3 = A3((((s64)gteBBK << 12) + (gteLB1 * gteIR1) + (gteLB2 * gteIR2) + (gteLB3 * gteIR3)) >> 12);
++	gteMAC1 = A1((((s64)gteRBK << 12) + ((s64)gteLR1 * gteIR1) + ((s64)gteLR2 * gteIR2) + ((s64)gteLR3 * gteIR3)) >> 12);
++	gteMAC2 = A2((((s64)gteGBK << 12) + ((s64)gteLG1 * gteIR1) + ((s64)gteLG2 * gteIR2) + ((s64)gteLG3 * gteIR3)) >> 12);
++	gteMAC3 = A3((((s64)gteBBK << 12) + ((s64)gteLB1 * gteIR1) + ((s64)gteLB2 * gteIR2) + ((s64)gteLB3 * gteIR3)) >> 12);
+ 	gteIR1 = limB1(gteMAC1, 1);
+ 	gteIR2 = limB2(gteMAC2, 1);
+ 	gteIR3 = limB3(gteMAC3, 1);
+@@ -656,15 +656,15 @@ void gteNCDT(void) {
+ 		vx = VX(v);
+ 		vy = VY(v);
+ 		vz = VZ(v);
+-		gteMAC1 = ((s64)(gteL11 * vx) + (gteL12 * vy) + (gteL13 * vz)) >> 12;
+-		gteMAC2 = ((s64)(gteL21 * vx) + (gteL22 * vy) + (gteL23 * vz)) >> 12;
+-		gteMAC3 = ((s64)(gteL31 * vx) + (gteL32 * vy) + (gteL33 * vz)) >> 12;
++		gteMAC1 = ((s64)((s64)gteL11 * vx) + ((s64)gteL12 * vy) + ((s64)gteL13 * vz)) >> 12;
++		gteMAC2 = ((s64)((s64)gteL21 * vx) + ((s64)gteL22 * vy) + ((s64)gteL23 * vz)) >> 12;
++		gteMAC3 = ((s64)((s64)gteL31 * vx) + ((s64)gteL32 * vy) + ((s64)gteL33 * vz)) >> 12;
+ 		gteIR1 = limB1(gteMAC1, 1);
+ 		gteIR2 = limB2(gteMAC2, 1);
+ 		gteIR3 = limB3(gteMAC3, 1);
+-		gteMAC1 = A1((((s64)gteRBK << 12) + (gteLR1 * gteIR1) + (gteLR2 * gteIR2) + (gteLR3 * gteIR3)) >> 12);
+-		gteMAC2 = A2((((s64)gteGBK << 12) + (gteLG1 * gteIR1) + (gteLG2 * gteIR2) + (gteLG3 * gteIR3)) >> 12);
+-		gteMAC3 = A3((((s64)gteBBK << 12) + (gteLB1 * gteIR1) + (gteLB2 * gteIR2) + (gteLB3 * gteIR3)) >> 12);
++		gteMAC1 = A1((((s64)gteRBK << 12) + ((s64)gteLR1 * gteIR1) + ((s64)gteLR2 * gteIR2) + ((s64)gteLR3 * gteIR3)) >> 12);
++		gteMAC2 = A2((((s64)gteGBK << 12) + ((s64)gteLG1 * gteIR1) + ((s64)gteLG2 * gteIR2) + ((s64)gteLG3 * gteIR3)) >> 12);
++		gteMAC3 = A3((((s64)gteBBK << 12) + ((s64)gteLB1 * gteIR1) + ((s64)gteLB2 * gteIR2) + ((s64)gteLB3 * gteIR3)) >> 12);
+ 		gteIR1 = limB1(gteMAC1, 1);
+ 		gteIR2 = limB2(gteMAC2, 1);
+ 		gteIR3 = limB3(gteMAC3, 1);
+@@ -764,9 +764,9 @@ void gteGPL(u32 gteop) {
+ #endif
+ 	gteFLAG = 0;
+ 
+-	gteMAC1 = A1((((s64)gteMAC1 << shift) + (gteIR0 * gteIR1)) >> shift);
+-	gteMAC2 = A2((((s64)gteMAC2 << shift) + (gteIR0 * gteIR2)) >> shift);
+-	gteMAC3 = A3((((s64)gteMAC3 << shift) + (gteIR0 * gteIR3)) >> shift);
++	gteMAC1 = A1((((s64)gteMAC1 << shift) + ((s64)gteIR0 * gteIR1)) >> shift);
++	gteMAC2 = A2((((s64)gteMAC2 << shift) + ((s64)gteIR0 * gteIR2)) >> shift);
++	gteMAC3 = A3((((s64)gteMAC3 << shift) + ((s64)gteIR0 * gteIR3)) >> shift);
+ 	gteIR1 = limB1(gteMAC1, 0);
+ 	gteIR2 = limB2(gteMAC2, 0);
+ 	gteIR3 = limB3(gteMAC3, 0);
+-- 
+2.54.0 (Apple Git-157)
+
