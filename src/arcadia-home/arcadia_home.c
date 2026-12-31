@@ -570,6 +570,8 @@ enum ScreenMode {
     SCR_SEARCH,
 };
 static int g_loop_games = 0; /* Wrap after last game on Home (toggle in Settings -> Theme) */
+static int g_emu_scale_fit = 1; /* 1 = -m fit (640x480 2D-scaled fullscreen), 0 = -m int (integer) */
+static int g_show_fps = 0;      /* 1 = export NZ_SHOW_FPS=1 to emulators */
 static int g_sel_chord_used = 0;
 static char g_search_query[48] = "";
 static int g_search_row = 0;
@@ -1620,6 +1622,8 @@ static void load_config(void) {
         else if (!strncmp(line, "speaker=", 8)) g_speaker_on = atoi(line + 8);
         else if (!strncmp(line, "swap_lr_music=", 14)) g_swap_lr_music = atoi(line + 14) ? 1 : 0;
         else if (!strncmp(line, "loop_games=", 11)) g_loop_games = atoi(line + 11) ? 1 : 0;
+        else if (!strncmp(line, "emu_scale_fit=", 14)) g_emu_scale_fit = atoi(line + 14) ? 1 : 0;
+        else if (!strncmp(line, "show_fps=", 9)) g_show_fps = atoi(line + 9) ? 1 : 0;
         else if (!strncmp(line, "tz=", 3)) g_tz_offset = atoi(line + 3);
         else if (!strncmp(line, "screen_off=", 11)) g_screen_off_sec = atoi(line + 11);
         else if (!strncmp(line, "sleep_off=", 10)) g_sleep_off_min = atoi(line + 10);
@@ -1649,8 +1653,8 @@ static void save_config(void) {
     mkdir("/data/arcadia", 0755);
     FILE *f = fopen(CONFIG_PATH, "w");
     if (!f) return;
-    fprintf(f, "dark=%d\nglow=%d\nbrightness=%d\nvolume=%d\nspeaker=%d\nswap_lr_music=%d\nloop_games=%d\ntz=%d\nscreen_off=%d\nsleep_off=%d\nshow_clock=%d\nwp_mode=%d\nwp_fit=%d\nwp_col=%d\nwallpaper=%s\n",
-            g_dark, g_theme_glow, g_brightness, g_volume, g_speaker_on, g_swap_lr_music, g_loop_games, g_tz_offset, g_screen_off_sec, g_sleep_off_min, g_show_clock, g_wallpaper_mode, g_wallpaper_fit, g_wallpaper_color_idx, g_wallpaper_path);
+    fprintf(f, "dark=%d\nglow=%d\nbrightness=%d\nvolume=%d\nspeaker=%d\nswap_lr_music=%d\nloop_games=%d\nemu_scale_fit=%d\nshow_fps=%d\ntz=%d\nscreen_off=%d\nsleep_off=%d\nshow_clock=%d\nwp_mode=%d\nwp_fit=%d\nwp_col=%d\nwallpaper=%s\n",
+            g_dark, g_theme_glow, g_brightness, g_volume, g_speaker_on, g_swap_lr_music, g_loop_games, g_emu_scale_fit, g_show_fps, g_tz_offset, g_screen_off_sec, g_sleep_off_min, g_show_clock, g_wallpaper_mode, g_wallpaper_fit, g_wallpaper_color_idx, g_wallpaper_path);
     fclose(f);
 }
 
@@ -4170,7 +4174,7 @@ static void render_slots_modal(const Theme *th) {
 static int settings_row_count(int cat) {
     switch (cat) {
         case SET_THEME:   return 5; /* Basic White, Basic Black, OLED Glow, Ambient Glow, Loop Game Row */
-        case SET_DISPLAY: return 6; /* Brightness, Volume, Speaker, Screen Off, Sleep Auto-Off, Wallpaper */
+        case SET_DISPLAY: return 8; /* Brightness, Volume, Speaker, Screen Off, Sleep Auto-Off, Wallpaper, Game Scaling, Show FPS */
         case SET_TIME:    return 7; /* Day, Month, Year, Hour, Min, TZ, Show Clock */
         case SET_USB:     return 4; /* MTP, USB Host/PC, PC 2nd Screen, Bluetooth Controller */
         case SET_STORAGE: return 1; /* zram toggle */
@@ -4255,43 +4259,51 @@ static void render_settings(const Theme *th) {
         draw_text_sz(px + pw - 18 - text_width_sz(lst, 1), ry2 + 13, lst, 1, g_loop_games ? th->accent : th->muted, 255);
     } else if (g_set_cat == SET_DISPLAY) {
         char buf[64];
-        for (int i = 0; i < 6; i++) {
-            int ry = 110 + i * 50;
+        for (int i = 0; i < 8; i++) {
+            int ry = 104 + i * 40;
             int sel = (g_set_in_pane && g_set_row == i);
-            fill_rrect(px, ry, pw, 42, 6, th->circle, 255);
-            if (sel) stroke_rrect(px - 2, ry - 2, pw + 4, 46, 7, 3, pulse, 255);
+            fill_rrect(px, ry, pw, 34, 6, th->circle, 255);
+            if (sel) stroke_rrect(px - 2, ry - 2, pw + 4, 38, 7, 3, pulse, 255);
             if (i == 0) {
                 snprintf(buf, sizeof buf, "Brightness  (%d%%)", g_brightness);
-                draw_text_sz(px + 14, ry + 5, buf, 0, th->text, 255);
-                fill_rrect(px + 14, ry + 28, pw - 28, 6, 3, th->chip_bg, 255);
-                fill_rrect(px + 14, ry + 28, ((pw - 28) * g_brightness) / 100, 6, 3, th->accent, 255);
+                draw_text_sz(px + 14, ry + 3, buf, 0, th->text, 255);
+                fill_rrect(px + 14, ry + 23, pw - 28, 5, 2, th->chip_bg, 255);
+                fill_rrect(px + 14, ry + 23, ((pw - 28) * g_brightness) / 100, 5, 2, th->accent, 255);
             } else if (i == 1) {
                 snprintf(buf, sizeof buf, "Volume  (%d%%)", g_volume);
-                draw_text_sz(px + 14, ry + 5, buf, 0, th->text, 255);
-                fill_rrect(px + 14, ry + 28, pw - 28, 6, 3, th->chip_bg, 255);
-                fill_rrect(px + 14, ry + 28, ((pw - 28) * g_volume) / 100, 6, 3, th->accent, 255);
+                draw_text_sz(px + 14, ry + 3, buf, 0, th->text, 255);
+                fill_rrect(px + 14, ry + 23, pw - 28, 5, 2, th->chip_bg, 255);
+                fill_rrect(px + 14, ry + 23, ((pw - 28) * g_volume) / 100, 5, 2, th->accent, 255);
             } else if (i == 2) {
-                draw_text_sz(px + 14, ry + 11, "Audio Output", 1, th->text, 255);
+                draw_text_sz(px + 14, ry + 8, "Audio Output", 0, th->text, 255);
                 const char *st = g_speaker_on ? "Speaker" : "Headphones (Spk Off)";
-                draw_text_sz(px + pw - 16 - text_width_sz(st, 0), ry + 13, st, 0, th->accent, 255);
+                draw_text_sz(px + pw - 16 - text_width_sz(st, 0), ry + 8, st, 0, th->accent, 255);
             } else if (i == 3) {
-                draw_text_sz(px + 14, ry + 11, "Screen Off Timer", 1, th->text, 255);
+                draw_text_sz(px + 14, ry + 8, "Screen Off Timer", 0, th->text, 255);
                 if (g_screen_off_sec == 0) snprintf(buf, sizeof buf, "Never");
                 else if (g_screen_off_sec < 60) snprintf(buf, sizeof buf, "%ds", g_screen_off_sec);
                 else snprintf(buf, sizeof buf, "%dm", g_screen_off_sec / 60);
-                draw_text_sz(px + pw - 16 - text_width_sz(buf, 1), ry + 11, buf, 1, th->accent, 255);
+                draw_text_sz(px + pw - 16 - text_width_sz(buf, 0), ry + 8, buf, 0, th->accent, 255);
             } else if (i == 4) {
-                draw_text_sz(px + 14, ry + 11, "Sleep Auto-Off", 1, th->text, 255);
+                draw_text_sz(px + 14, ry + 8, "Sleep Auto-Off", 0, th->text, 255);
                 if (g_sleep_off_min == 0) snprintf(buf, sizeof buf, "Never");
                 else snprintf(buf, sizeof buf, "%dm", g_sleep_off_min);
-                draw_text_sz(px + pw - 16 - text_width_sz(buf, 1), ry + 11, buf, 1, th->accent, 255);
-            } else {
-                draw_text_sz(px + 14, ry + 11, "Wallpaper", 1, th->text, 255);
+                draw_text_sz(px + pw - 16 - text_width_sz(buf, 0), ry + 8, buf, 0, th->accent, 255);
+            } else if (i == 5) {
+                draw_text_sz(px + 14, ry + 8, "Wallpaper", 0, th->text, 255);
                 const char *wp = "None";
                 if (g_wallpaper_mode == 1) wp = WP_SOLIDS[g_wallpaper_color_idx % 6].name;
                 else if (g_wallpaper_mode == 2 && g_wallpaper_path[0])
                     wp = strrchr(g_wallpaper_path, '/') ? strrchr(g_wallpaper_path, '/') + 1 : g_wallpaper_path;
-                draw_text_clipped(px + pw - 165, ry + 12, wp, 0, th->accent, 255, 148);
+                draw_text_clipped(px + pw - 165, ry + 8, wp, 0, th->accent, 255, 148);
+            } else if (i == 6) {
+                draw_text_sz(px + 14, ry + 8, "Game Scaling", 0, th->text, 255);
+                const char *sc = g_emu_scale_fit ? "Fit (Full 640x480)" : "Integer (Pixel)";
+                draw_text_sz(px + pw - 16 - text_width_sz(sc, 0), ry + 8, sc, 0, th->accent, 255);
+            } else {
+                draw_text_sz(px + 14, ry + 8, "Show FPS", 0, th->text, 255);
+                const char *fs = g_show_fps ? "ON" : "OFF";
+                draw_text_sz(px + pw - 16 - text_width_sz(fs, 0), ry + 8, fs, 0, g_show_fps ? th->accent : th->muted, 255);
             }
         }
         if (g_wp_menu_open) {
@@ -7183,6 +7195,30 @@ static int copy_to_exec_tmp(const char *src, const char *dst) {
     return 0;
 }
 
+static void ensure_psx_home_migrated(const char *psx_home) {
+    mkdir_p_path(psx_home);
+    char dst[320];
+    snprintf(dst, sizeof dst, "%s/.pcsx4all", psx_home);
+    if (access(dst, F_OK) == 0) return; /* Never overwrite existing persistent PS1 saves/config */
+    const char *legacy[2] = { "/.pcsx4all", "/root/.pcsx4all" };
+    for (int i = 0; i < 2; i++) {
+        struct stat st;
+        if (stat(legacy[i], &st) == 0 && S_ISDIR(st.st_mode)) {
+            pid_t p = fork();
+            if (p == 0) {
+                int dn = open("/dev/null", O_WRONLY);
+                if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); close(dn); }
+                execl("/bin/cp", "cp", "-a", legacy[i], dst, (char *)NULL);
+                _exit(127);
+            } else if (p > 0) {
+                int wst = 0;
+                waitpid(p, &wst, 0);
+            }
+            break;
+        }
+    }
+}
+
 static void launch_game_path(const char *path, int cidx) {
     if (!path || !path[0]) return;
     /* Record active game title so SELECT+L1 screenshots save into /sdcard/pictures/<Game>/ */
@@ -7257,6 +7293,9 @@ static void launch_game_path(const char *path, int cidx) {
         if (imp) slot_load_to_savedir(cid, path, g_active_slot);
     }
 
+    /* Keep PS1 memory cards/states/settings on persistent /data (never inside nzroot.img!) */
+    if (is_psx) ensure_psx_home_migrated(save_dir);
+
     /* Reclaim cover/wallpaper/CoverFlow RAM before launching emulator on 128 MB E3100 */
     release_ui_caches_for_emu();
 
@@ -7276,11 +7315,16 @@ static void launch_game_path(const char *path, int cidx) {
         setenv("NZ_GAMES_ROMS", "/sdcard/nzeus/games/roms", 1);
         setenv("NZ_GAMES_SAVES", "/data/nzeus/deck/nzeus/games/saves", 1);
         setenv("NZ_GAMES_CORES", "/sdcard/nzeus/games/cores", 1);
+        if (!getenv("NZ_GAMES_BIOS"))
+            setenv("NZ_GAMES_BIOS", "/sdcard/nzeus/games/bios", 0);
         setenv("ARCADIA_DARK", g_dark ? "1" : "0", 1);
+        if (g_show_fps) setenv("NZ_SHOW_FPS", "1", 1);
         /* Enable automatic frameskip for gpSP (GBA) unless caller already configured NZ_RETRO_OPTS */
         if (!strcmp(cid, "gba") && !getenv("NZ_RETRO_OPTS"))
             setenv("NZ_RETRO_OPTS", "gpsp_frameskip=auto", 0);
+        const char *scale_mode = g_emu_scale_fit ? "fit" : "int";
         if (is_psx) {
+            setenv("HOME", save_dir, 1);
             execl(pcsx_bin, "nzeus-pcsx", "-iso", path, (char *)NULL);
         } else if (is_native) {
             if (ext && !strcasecmp(ext, ".sh")) {
@@ -7295,7 +7339,7 @@ static void launch_game_path(const char *path, int cidx) {
                 if (access("/usr/local/lib/arcadia/libarcadia_ff.so", R_OK) == 0)
                     setenv("LD_PRELOAD", "/usr/local/lib/arcadia/libarcadia_ff.so", 1);
                 if (access(emu_bin, X_OK) == 0)
-                    execl(emu_bin, "nzeus-emulators", "--play", "-m", "int", core_path, path, save_dir, (char *)NULL);
+                    execl(emu_bin, "nzeus-emulators", "--play", "-m", scale_mode, core_path, path, save_dir, (char *)NULL);
                 else if (access("/usr/bin/retroarch", X_OK) == 0)
                     execl("/usr/bin/retroarch", "retroarch", "-L", core_path, path, (char *)NULL);
             }
@@ -7305,8 +7349,7 @@ static void launch_game_path(const char *path, int cidx) {
             if (access("/usr/local/lib/arcadia/libarcadia_ff.so", R_OK) == 0)
                 setenv("LD_PRELOAD", "/usr/local/lib/arcadia/libarcadia_ff.so", 1);
             if (access(emu_bin, X_OK) == 0) {
-                /* -m int uses fast exact integer scaling on 640x480 (no slow fractional CPU scaling!) */
-                execl(emu_bin, "nzeus-emulators", "--play", "-m", "int", core_path, path, save_dir, (char *)NULL);
+                execl(emu_bin, "nzeus-emulators", "--play", "-m", scale_mode, core_path, path, save_dir, (char *)NULL);
             } else if (access("/usr/bin/retroarch", X_OK) == 0) {
                 execl("/usr/bin/retroarch", "retroarch", "-L", core_path, path, (char *)NULL);
             }
@@ -7860,6 +7903,16 @@ static void handle_key_ex(int code, int down, int is_repeat) {
                         show_toast(g_speaker_on ? "Audio Output: Speaker ON" : "Audio Output: Headphones (Speaker OFF)");
                     }
                     else if (g_set_cat == SET_DISPLAY && g_set_row == 5) { g_wp_menu_open = 1; g_wp_menu_sel = g_wallpaper_mode; }
+                    else if (g_set_cat == SET_DISPLAY && g_set_row == 6) {
+                        g_emu_scale_fit = !g_emu_scale_fit;
+                        save_config();
+                        show_toast(g_emu_scale_fit ? "Game Scaling: Fit (Full 640x480)" : "Game Scaling: Integer (Pixel)");
+                    }
+                    else if (g_set_cat == SET_DISPLAY && g_set_row == 7) {
+                        g_show_fps = !g_show_fps;
+                        save_config();
+                        show_toast(g_show_fps ? "Show FPS: ON" : "Show FPS: OFF");
+                    }
                     else if (g_set_cat == SET_TIME && g_set_row == 6) { g_show_clock = !g_show_clock; save_config(); }
                     else if (g_set_cat == SET_USB) {
                         if (g_set_row == 0) {
@@ -8265,6 +8318,14 @@ static void handle_key_ex(int code, int down, int is_repeat) {
                         } else {
                             g_wp_menu_open = 1; g_wp_menu_sel = g_wallpaper_mode;
                         }
+                    } else if (g_set_row == 6) {
+                        g_emu_scale_fit = !g_emu_scale_fit;
+                        save_config();
+                        show_toast(g_emu_scale_fit ? "Game Scaling: Fit (Full 640x480)" : "Game Scaling: Integer (Pixel)");
+                    } else if (g_set_row == 7) {
+                        g_show_fps = !g_show_fps;
+                        save_config();
+                        show_toast(g_show_fps ? "Show FPS: ON" : "Show FPS: OFF");
                     }
                 } else if (g_set_cat == SET_TIME) {
                     if (g_set_row == 6) { g_show_clock = !g_show_clock; save_config(); }

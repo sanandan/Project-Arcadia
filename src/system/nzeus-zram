@@ -16,8 +16,32 @@ read_mem_kib() {
     awk '/^MemTotal:/ { print $2 }' "$PROC/meminfo" 2>/dev/null
 }
 
-# Wait cleanly for nzeus-ram to finish releasing AVP memory (>64 MiB) before sizing zram
+# Wait cleanly for nzeus-ram to finish releasing AVP memory (>64 MiB) before sizing zram.
+# When invoked at boot (before AVP release finishes, MemTotal < 64 MiB) without --fg,
+# detach into the background immediately so init does not stall ~10s waiting for AVP release.
+FG=0
+if [ "${1:-}" = "--fg" ] || [ -n "${NZ_PROC:-}" ]; then
+    FG=1
+fi
+
 mem=$(read_mem_kib)
+if [ "$FG" -eq 0 ]; then
+    case "$mem" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "$mem" -lt 65536 ]; then
+                echo "zram: AVP memory release pending (${mem} KiB) — deferring setup to background"
+                if command -v setsid >/dev/null 2>&1; then
+                    setsid "$0" --fg >/dev/null 2>&1 </dev/null &
+                else
+                    ("$0" --fg >/dev/null 2>&1 </dev/null &)
+                fi
+                exit 0
+            fi
+            ;;
+    esac
+fi
+
 n=0
 while [ "$n" -lt "$WAIT_MAX" ]; do
     case "$mem" in ''|*[!0-9]*) break ;; esac
