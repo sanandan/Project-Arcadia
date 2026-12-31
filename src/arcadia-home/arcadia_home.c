@@ -7249,6 +7249,17 @@ static void write_ppm(const char *path) {
 static uint32_t *g_fb32_buf = NULL; /* Allocated lazily only on 32bpp displays (saves 1.23 MB on 16bpp E3100) */
 static int g_fb_vsync_ok = 1;
 
+static void reset_fb_pan(void) {
+    if (g_fbfd < 0) return;
+    struct fb_var_screeninfo vi;
+    if (ioctl(g_fbfd, FBIOGET_VSCREENINFO, &vi) == 0 && (vi.xoffset != 0 || vi.yoffset != 0)) {
+        vi.xoffset = 0;
+        vi.yoffset = 0;
+        if (ioctl(g_fbfd, FBIOPAN_DISPLAY, &vi) != 0)
+            ioctl(g_fbfd, FBIOPUT_VSCREENINFO, &vi);
+    }
+}
+
 static void present_fb(void) {
     if (!g_fb_ready || !g_fb_map) return;
     int cw = g_fb_w < SCR_W ? g_fb_w : SCR_W;
@@ -7454,6 +7465,9 @@ static void launch_game_path(const char *path, int cidx) {
     /* Keep PS1 memory cards/states/settings on persistent /data (never inside nzroot.img!) */
     if (is_psx) ensure_psx_home_migrated(save_dir);
 
+    /* Reset /dev/fb0 pan to yoffset=0 before native .arc games (they draw to fb0 offset 0) */
+    if (is_native) reset_fb_pan();
+
     /* Reclaim cover/wallpaper/CoverFlow RAM before launching emulator on 128 MB E3100 */
     release_ui_caches_for_emu();
 
@@ -7655,6 +7669,7 @@ game_done:
         rebuild_filter();
     }
     snprintf(g_active_game_title, sizeof g_active_game_title, "Screenshots");
+    reset_fb_pan();
     if (g_wallpaper_mode == 2 && g_wallpaper_path[0]) load_wallpaper(g_wallpaper_path);
     g_a_held = 0;
     g_a_long_fired = 0;
@@ -8867,6 +8882,7 @@ int main(int argc, char **argv) {
     g_fb_w = (int)vinfo.xres;
     g_fb_h = (int)vinfo.yres;
     g_fb_ready = 1;
+    reset_fb_pan();
     ioctl(fbfd, FBIOBLANK, FB_BLANK_UNBLANK);
     fprintf(stderr, "arcadia-home: fb ready %dx%d %dbpp stride=%d\n", g_fb_w, g_fb_h, g_fb_bpp, g_fb_stride);
     fflush(stderr);

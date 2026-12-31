@@ -60,6 +60,12 @@ static void arc_init(void) {
 
     g_fb = open("/dev/fb0", O_RDWR);
     if (g_fb >= 0 && ioctl(g_fb, FBIOGET_VSCREENINFO, &g_vi) == 0 && ioctl(g_fb, FBIOGET_FSCREENINFO, &g_fi) == 0) {
+        if (g_vi.xoffset != 0 || g_vi.yoffset != 0) {
+            g_vi.xoffset = 0;
+            g_vi.yoffset = 0;
+            if (ioctl(g_fb, FBIOPAN_DISPLAY, &g_vi) != 0)
+                ioctl(g_fb, FBIOPUT_VSCREENINFO, &g_vi);
+        }
         g_fbsz = (size_t)g_fi.line_length * (size_t)g_vi.yres_virtual;
         void *p = mmap(NULL, g_fbsz, PROT_READ | PROT_WRITE, MAP_SHARED, g_fb, 0);
         if (p != MAP_FAILED) g_fbp = (uint8_t *)p;
