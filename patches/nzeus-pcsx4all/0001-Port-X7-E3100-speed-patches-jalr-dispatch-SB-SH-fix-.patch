@@ -1,0 +1,236 @@
+From e6540c99cee38f937e511ae17e5a644b8df76b95 Mon Sep 17 00:00:00 2001
+From: Shanandan <sanandan@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:02:21 +0530
+Subject: [PATCH] Port X7 E3100 speed patches (jalr dispatch, SB/SH fix, DSP
+ ext/ins/lbux lighting, PREF 30 fill, 4px texel prefetch)
+
+---
+ src/gpu/gpu_unai/gpu_inner.h       | 20 +++++++++++++
+ src/gpu/gpu_unai/gpu_inner_light.h | 46 ++++++++++++++++++++++++++++++
+ src/misc.c                         |  1 +
+ src/recompiler/mips/rec_lsu.cpp.h  |  7 +++--
+ src/recompiler/mips/recompiler.c   | 30 +++++++++++++------
+ 5 files changed, 94 insertions(+), 10 deletions(-)
+
+diff --git a/src/gpu/gpu_unai/gpu_inner.h b/src/gpu/gpu_unai/gpu_inner.h
+index 195436d..d4132a7 100644
+--- a/src/gpu/gpu_unai/gpu_inner.h
++++ b/src/gpu/gpu_unai/gpu_inner.h
+@@ -731,6 +731,10 @@ static void gpuPolySpanFn(const gpu_unai_t &gpu_unai, u16 *pDst, u32 count)
+       }
+       else
+       {
++#ifndef GPU_UNAI_TEX_PREFETCH
++#define GPU_UNAI_TEX_PREFETCH 0
++#endif
++
+         if (CF_DITHER)
+         {
+           r8 = gpu_unai.r8;
+@@ -746,8 +750,24 @@ static void gpuPolySpanFn(const gpu_unai_t &gpu_unai, u16 *pDst, u32 count)
+       }
+     }
+ 
++    const u32 PF = GPU_UNAI_TEX_PREFETCH;
++    u32 pf_u = 0, pf_v = 0;
++    if (PF) {
++      pf_u = (l_u + l_u_inc * PF) & l_u_msk;
++      pf_v = (l_v + l_v_inc * PF) & l_v_msk;
++    }
++
+     do
+     {
++      if (PF) {
++        const u8 *pfa = NULL;
++        if (CF_TEXTMODE==1) pfa = (const u8*)TBA_ + (((pf_v>>10)&0xff)*FRAME_BYTE_STRIDE) + (pf_u>>11);
++        if (CF_TEXTMODE==2) pfa = (const u8*)TBA_ + (((pf_v>>10)&0xff)*FRAME_BYTE_STRIDE) + (pf_u>>10);
++        if (CF_TEXTMODE==3) pfa = (const u8*)(TBA_ + (pf_u>>10) + (((pf_v>>10)&0xff)*FRAME_STRIDE));
++        __builtin_prefetch(pfa);
++        pf_u = (pf_u + l_u_inc) & l_u_msk;
++        pf_v = (pf_v + l_v_inc) & l_v_msk;
++      }
+ 	  #ifndef HW_SCALE
+       if (CF_BLITMASK)
+       {
+diff --git a/src/gpu/gpu_unai/gpu_inner_light.h b/src/gpu/gpu_unai/gpu_inner_light.h
+index 74b93d6..c45f7f5 100644
+--- a/src/gpu/gpu_unai/gpu_inner_light.h
++++ b/src/gpu/gpu_unai/gpu_inner_light.h
+@@ -175,9 +175,31 @@ GPU_INLINE u32 gpuLightingRGB24(u32 gCol)
+ ////////////////////////////////////////////////////////////////////////////////
+ GPU_INLINE u16 gpuLightingTXT(u16 uSrc, u8 r5, u8 g5, u8 b5)
+ {
++#if defined(__mips_dsp) && (__mips_isa_rev >= 2)
++  const u8 *lr = gpu_unai.LightLUT + r5;
++  const u8 *lg = gpu_unai.LightLUT + g5;
++  const u8 *lb = gpu_unai.LightLUT + b5;
++  u32 r, g, b;
++  __asm__ (
++    "sll   %[r], %[src], 5      \n"
++    "andi  %[g], %[src], 0x3e0  \n"
++    "srl   %[b], %[src], 5      \n"
++    "andi  %[r], %[r], 0x3e0    \n"
++    "andi  %[b], %[b], 0x3e0    \n"
++    "lbux  %[r], %[r](%[lr])    \n"
++    "lbux  %[g], %[g](%[lg])    \n"
++    "lbux  %[b], %[b](%[lb])    \n"
++    "ins   %[r], %[g], 5, 5     \n"
++    "ins   %[r], %[b], 10, 5    \n"
++    : [r] "=&r" (r), [g] "=&r" (g), [b] "=&r" (b)
++    : [src] "r" ((u32)uSrc), [lr] "r" (lr), [lg] "r" (lg), [lb] "r" (lb)
++    : "memory");
++  return (u16)r;
++#else
+   return (gpu_unai.LightLUT[((uSrc&0x7C00)>>5) | b5] << 10) |
+          (gpu_unai.LightLUT[ (uSrc&0x03E0)     | g5] <<  5) |
+          (gpu_unai.LightLUT[((uSrc&0x001F)<<5) | r5]      );
++#endif
+ }
+ 
+ 
+@@ -197,9 +219,33 @@ GPU_INLINE u16 gpuLightingTXT(u16 uSrc, u8 r5, u8 g5, u8 b5)
+ ////////////////////////////////////////////////////////////////////////////////
+ GPU_INLINE u16 gpuLightingTXTGouraud(u16 uSrc, u32 gCol)
+ {
++#if defined(__mips_dsp) && (__mips_isa_rev >= 2)
++  u32 r, g, b, t0, t1;
++  __asm__ (
++    "srl   %[r], %[gc], 27      \n"
++    "ext   %[g], %[gc], 16, 5   \n"
++    "ext   %[b], %[gc], 5, 5    \n"
++    "srl   %[t0], %[src], 5     \n"
++    "srl   %[t1], %[src], 10    \n"
++    "ins   %[r], %[src], 5, 5   \n"
++    "ins   %[g], %[t0], 5, 5    \n"
++    "ins   %[b], %[t1], 5, 5    \n"
++    "lbux  %[r], %[r](%[lut])   \n"
++    "lbux  %[g], %[g](%[lut])   \n"
++    "lbux  %[b], %[b](%[lut])   \n"
++    "ins   %[r], %[g], 5, 5     \n"
++    "ins   %[r], %[b], 10, 5    \n"
++    : [r] "=&r" (r), [g] "=&r" (g), [b] "=&r" (b),
++      [t0] "=&r" (t0), [t1] "=&r" (t1)
++    : [gc] "r" (gCol), [src] "r" ((u32)uSrc),
++      [lut] "r" (gpu_unai.LightLUT)
++    : "memory");
++  return (u16)r;
++#else
+   return (gpu_unai.LightLUT[((uSrc&0x7C00)>>5) | ((gCol>> 5)&0x1F)]<<10) |
+          (gpu_unai.LightLUT[ (uSrc&0x03E0)     | ((gCol>>16)&0x1F)]<< 5) |
+          (gpu_unai.LightLUT[((uSrc&0x001F)<<5) |  (gCol>>27)      ]    );
++#endif
+ }
+ 
+ 
+diff --git a/src/misc.c b/src/misc.c
+index 4a8db87..c5153b9 100644
+--- a/src/misc.c
++++ b/src/misc.c
+@@ -1,3 +1,4 @@
++#include <unistd.h>
+ /***************************************************************************
+  *   Copyright (C) 2007 Ryan Schultz, PCSX-df Team, PCSX team              *
+  *   schultz.ryan@gmail.com, http://rschultz.ath.cx/code.php               *
+diff --git a/src/recompiler/mips/rec_lsu.cpp.h b/src/recompiler/mips/rec_lsu.cpp.h
+index 6572455..f9892e7 100644
+--- a/src/recompiler/mips/rec_lsu.cpp.h
++++ b/src/recompiler/mips/rec_lsu.cpp.h
+@@ -1011,12 +1011,15 @@ static void general_loads_stores(const int  count,
+ 					case 0xa0000000: // SB
+ 						ADDIU(MIPSREG_A0, rs, op_imm);
+ 						JAL(write_func[WIDTH_8]);
+-						MOV(MIPSREG_A1, rt); // <BD> Branch delay slot
++						// The write funcs take uint8_t/uint16_t: the MIPS ABI has the
++						//  caller zero-extend those, and the callee relies on it
++						//  (psxHwWrite16() passes 'value' on to the SPU as it is).
++						ANDI(MIPSREG_A1, rt, 0xff); // <BD> Branch delay slot
+ 						break;
+ 					case 0xa4000000: // SH
+ 						ADDIU(MIPSREG_A0, rs, op_imm);
+ 						JAL(write_func[WIDTH_16]);
+-						MOV(MIPSREG_A1, rt); // <BD> Branch delay slot
++						ANDI(MIPSREG_A1, rt, 0xffff); // <BD> Branch delay slot
+ 						break;
+ 					case 0xac000000: // SW
+ 						ADDIU(MIPSREG_A0, rs, op_imm);
+diff --git a/src/recompiler/mips/recompiler.c b/src/recompiler/mips/recompiler.c
+index 5ac05e9..ec4731e 100644
+--- a/src/recompiler/mips/recompiler.c
++++ b/src/recompiler/mips/recompiler.c
+@@ -699,7 +699,7 @@ __asm__ __volatile__ (
+ "addiu $sp, $sp, -frame_size                  \n"
+ 
+ // Store const block return address at fixed location in stack frame
+-"la    $t0, loop%=                            \n"
++"la    $t0, block_return%=                    \n"
+ "sw    $t0, f_off_block_ret_addr($sp)         \n"
+ 
+ // Load $v0 once with psxRegs.pc, blocks will assign new value when returning
+@@ -740,6 +740,7 @@ __asm__ __volatile__ (
+ // Infinite loop, blocks return here
+ "loop%=:                                      \n"
+ "lw    $t3, %[psxRegs_cycle_off]($fp)         \n" // $t3 = psxRegs.cycle
++"loop_from_block%=:                           \n"
+ "lui   $t1, %%hi(%[psxRecLUT])                \n"
+ "srl   $t2, $v0, 16                           \n"
+ "sll   $t2, $t2, 2                            \n" // sizeof() psxRecLUT[] elements is 4
+@@ -765,10 +766,16 @@ __asm__ __volatile__ (
+ "beqz  $t0, recompile_block%=                 \n"
+ "sw    $v0, %[psxRegs_pc_off]($fp)            \n" // <BD> Use BD slot to store new psxRegs.pc val
+ 
+-// Execute already-compiled block. It will return at top of loop.
++// Execute already-compiled block. Entered with 'jalr', so the CPU's return
++// prediction stack holds the address its closing 'jr $ra' goes back to (the
++// same address is at 16($sp) for blocks that call C code and reload $ra).
++// With 'jr' every block return was a mispredicted jump. (X7 Game)
+ "execute_block%=:                             \n"
+-"jr    $t0                                    \n"
+-"lw    $ra, 16($sp)                           \n" // <BD> Load block return address
++"jalr  $ra, $t0                               \n"
++"nop                                          \n" // <BD>
++"block_return%=:                              \n"
++"b     loop_from_block%=                      \n" // Back to the loop, after its first..
++"lw    $t3, %[psxRegs_cycle_off]($fp)         \n" // <BD> ..instruction, done here
+ 
+ ////////////////////////////
+ //     NON-LOOP CODE:     //
+@@ -864,7 +871,7 @@ __asm__ __volatile__ (
+ "addiu $sp, $sp, -frame_size                  \n"
+ 
+ // Store const block return address at fixed location in stack frame
+-"la    $t0, loop%=                            \n"
++"la    $t0, block_return%=                    \n"
+ "sw    $t0, f_off_block_ret_addr($sp)         \n"
+ 
+ // Load $v0 once with psxRegs.pc, blocks will assign new value when returning
+@@ -905,6 +912,7 @@ __asm__ __volatile__ (
+ // Infinite loop, blocks return here
+ "loop%=:                                      \n"
+ "lw    $t3, %[psxRegs_cycle_off]($fp)         \n" // $t3 = psxRegs.cycle
++"loop_from_block%=:                           \n"
+ "lw    $t4, %[psxRegs_io_cycle_ctr_off]($fp)  \n" // $t4 = psxRegs.io_cycle_counter
+ 
+ // The block ptrs are mapped virtually to address space allowing lower
+@@ -934,10 +942,16 @@ __asm__ __volatile__ (
+ "beqz  $t0, recompile_block%=                 \n"
+ "sw    $v0, %[psxRegs_pc_off]($fp)            \n" // <BD> Use BD slot to store new psxRegs.pc val
+ 
+-// Execute already-compiled block. It will return at top of loop.
++// Execute already-compiled block. Entered with 'jalr', so the CPU's return
++// prediction stack holds the address its closing 'jr $ra' goes back to (the
++// same address is at 16($sp) for blocks that call C code and reload $ra).
++// With 'jr' every block return was a mispredicted jump. (X7 Game)
+ "execute_block%=:                             \n"
+-"jr    $t0                                    \n"
+-"lw    $ra, 16($sp)                           \n" // <BD> Load block return address
++"jalr  $ra, $t0                               \n"
++"nop                                          \n" // <BD>
++"block_return%=:                              \n"
++"b     loop_from_block%=                      \n" // Back to the loop, after its first..
++"lw    $t3, %[psxRegs_cycle_off]($fp)         \n" // <BD> ..instruction, done here
+ 
+ ////////////////////////////
+ //     NON-LOOP CODE:     //
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,62 @@
+From 9eec59d00e6e6e2a261fc3180704b72e884921b1 Mon Sep 17 00:00:00 2001
+From: Shivakumar Anandan <shivakumar.anandan@outlook.com>
+Date: Thu, 31 Dec 2026 20:58:48 +0530
+Subject: [PATCH 2/4] perf(audio): replace double linear resampler with Q16.16
+ fixed-point integer math (7b)
+
+---
+ hub/nzeus-retro.c | 20 +++++++++++++-------
+ 1 file changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/hub/nzeus-retro.c b/hub/nzeus-retro.c
+index 8095017..3ab1fd2 100644
+--- a/hub/nzeus-retro.c
++++ b/hub/nzeus-retro.c
+@@ -683,7 +683,7 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
+ /* ---------- sound ---------- */
+ #define OUT_RATE 44100
+ static double in_rate = OUT_RATE;
+-static double frac;
++static uint32_t frac_fp;
+ static int16_t last_l, last_r;
+ 
+ /* Write all of it to the card. The card's buffer being full is what paces the
+@@ -720,23 +720,29 @@ static size_t audio_batch(const int16_t *in, size_t frames)
+ static size_t audio_batch_inner(const int16_t *in, size_t frames)
+ {
+ 	static int16_t out[2048 * 2];
+-	double step = in_rate / OUT_RATE;
++	uint32_t step_fp;
+ 	size_t i, n = 0;
+ 
+ 	if (in_rate == OUT_RATE) {
+ 		pcm_flush(in, frames);
+ 		return frames;
+ 	}
++	step_fp = (uint32_t)((in_rate * 65536.0) / OUT_RATE + 0.5);
++	if (!step_fp) step_fp = 1;
+ 	for (i = 0; i < frames; i++) {
+ 		int16_t l = in[i * 2], r = in[i * 2 + 1];
++		int32_t dl = (int32_t)l - (int32_t)last_l;
++		int32_t dr = (int32_t)r - (int32_t)last_r;
+ 
+-		while (frac < 1.0) {			/* output points between the previous source frame and this one */
+-			out[n * 2] = (int16_t)(last_l + (l - last_l) * frac);
+-			out[n * 2 + 1] = (int16_t)(last_r + (r - last_r) * frac);
+-			frac += step;
++		while (frac_fp < 65536u) {		/* output points between the previous source frame and this one */
++			int32_t f = (int32_t)frac_fp;
++
++			out[n * 2]     = (int16_t)((int32_t)last_l + ((dl * f) >> 16));
++			out[n * 2 + 1] = (int16_t)((int32_t)last_r + ((dr * f) >> 16));
++			frac_fp += step_fp;
+ 			if (++n == 2048) { pcm_flush(out, n); n = 0; }
+ 		}
+-		frac -= 1.0;
++		frac_fp -= 65536u;
+ 		last_l = l;
+ 		last_r = r;
+ 	}
+-- 
+2.54.0 (Apple Git-157)
+

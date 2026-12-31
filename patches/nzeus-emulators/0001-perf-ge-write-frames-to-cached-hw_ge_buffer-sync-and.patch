@@ -1,0 +1,147 @@
+From 7d9a32e03553baff148975b5d684f9acc8a998e9 Mon Sep 17 00:00:00 2001
+From: Shivakumar Anandan <shivakumar.anandan@outlook.com>
+Date: Thu, 31 Dec 2026 20:58:31 +0530
+Subject: [PATCH 1/4] perf(ge): write frames to cached hw_ge_buffer + sync and
+ stretch directly from buffer (7a)
+
+---
+ common/hw_ge.c    | 27 ++++++++++++++++++++-------
+ common/hw_ge.h    |  2 ++
+ hub/nzeus-retro.c | 13 ++++++++++---
+ 3 files changed, 32 insertions(+), 10 deletions(-)
+
+diff --git a/common/hw_ge.c b/common/hw_ge.c
+index 6b570f3..c3de62d 100644
+--- a/common/hw_ge.c
++++ b/common/hw_ge.c
+@@ -316,13 +316,13 @@ static int make_band(Band *b, unsigned y0, unsigned y1, unsigned h, unsigned dy,
+ }
+ 
+ /* one part of the picture, its rows [qa, qb), at base (screen coordinates) */
+-static unsigned picture_part(uint32_t *c, uint32_t base, unsigned w, unsigned h, unsigned pitch,
++static unsigned picture_part(uint32_t *c, uint32_t base, uint32_t src_phys, unsigned w, unsigned h, unsigned pitch,
+ 			     unsigned dx, unsigned dy, unsigned dw, unsigned dh, unsigned qa, unsigned qb)
+ {
+ 	unsigned sa = qa * h / dh, sb = qb * h / dh;
+ 
+ 	if (qb <= qa || sb <= sa) return 0;
+-	return node(c, base, fb_phys + src_off + sa * pitch * 2, src_fmt, BLEND_COPY, w, sb - sa, pitch,
++	return node(c, base, src_phys + sa * pitch * 2, src_fmt, BLEND_COPY, w, sb - sa, pitch,
+ 		    dx, dy + qa, dw, qb - qa);
+ }
+ 
+@@ -338,8 +338,8 @@ static void band_borders(unsigned k, const Band *b, unsigned dx, unsigned dy, un
+ 			if (y < dy || y >= dy + dh || x < dx || x >= dx + dw) p[(y - b->y0) * SCR_W + x] = 0;
+ }
+ 
+-void hw_ge_stretch_with(unsigned w, unsigned h, unsigned pitch, unsigned dx, unsigned dy, unsigned dw, unsigned dh,
+-			const HwGeOverlay *ov, unsigned n)
++static void stretch_with_src(uint32_t src_phys, unsigned w, unsigned h, unsigned pitch, unsigned dx, unsigned dy,
++			     unsigned dw, unsigned dh, const HwGeOverlay *ov, unsigned n)
+ {
+ 	uint32_t cmd[16 + 22 * (3 + 3 * BANDS + HW_GE_OVL_SLOTS)], q;
+ 	Band band[BANDS];
+@@ -378,15 +378,15 @@ void hw_ge_stretch_with(unsigned w, unsigned h, unsigned pitch, unsigned dx, uns
+ 		const Band *b = &band[k];
+ 		uint32_t at = fb_phys + band_off + k * BAND_BYTES, base = at - b->y0 * SCR_W * 2;	/* screen coordinates */
+ 
+-		len += picture_part(cmd + len, fb_phys, w, h, pitch, dx, dy, dw, dh, cur, b->q0);	/* the picture above it */
+-		len += picture_part(cmd + len, base, w, h, pitch, dx, dy, dw, dh, b->q0, b->q1);	/* its part, off the screen */
++		len += picture_part(cmd + len, fb_phys, src_phys, w, h, pitch, dx, dy, dw, dh, cur, b->q0);	/* the picture above it */
++		len += picture_part(cmd + len, base, src_phys, w, h, pitch, dx, dy, dw, dh, b->q0, b->q1);	/* its part, off the screen */
+ 		for (i = 0; i < n; i++)
+ 			if (b->mask & (1u << i)) len += overlay_node(cmd + len, base, &ov[i]);
+ 		len += node(cmd + len, fb_phys, at, FMT_RGB565, BLEND_COPY, SCR_W, b->y1 - b->y0, SCR_W,	/* onto the screen */
+ 			    0, b->y0, SCR_W, b->y1 - b->y0);
+ 		if (b->q1 > cur) cur = b->q1;
+ 	}
+-	len += picture_part(cmd + len, fb_phys, w, h, pitch, dx, dy, dw, dh, cur, dh);	/* the rest of the picture */
++	len += picture_part(cmd + len, fb_phys, src_phys, w, h, pitch, dx, dy, dw, dh, cur, dh);	/* the rest of the picture */
+ 	for (i = 0; i < n; i++)
+ 		if (plain & (1u << i)) len += overlay_node(cmd + len, fb_phys, &ov[i]);	/* no band: after the picture */
+ 	hw_ge_wait();
+@@ -419,6 +419,19 @@ static void kick_drv(const uint32_t *cmd, unsigned len)
+ 	busy = 1;
+ }
+ 
++void hw_ge_stretch_with(unsigned w, unsigned h, unsigned pitch, unsigned dx, unsigned dy, unsigned dw, unsigned dh,
++			const HwGeOverlay *ov, unsigned n)
++{
++	stretch_with_src(fb_phys + src_off, w, h, pitch, dx, dy, dw, dh, ov, n);
++}
++
++void hw_ge_stretch_buffer_with(size_t offset, unsigned w, unsigned h, unsigned pitch, unsigned dx, unsigned dy,
++			       unsigned dw, unsigned dh, const HwGeOverlay *ov, unsigned n)
++{
++	if (!ready || drv < 0 || !buf || offset + ((size_t)(h - 1) * pitch + w) * 2 > HC16XX_GE_BUF_SIZE) return;
++	stretch_with_src(buf_phys + (uint32_t)offset, w, h, pitch, dx, dy, dw, dh, ov, n);
++}
++
+ void hw_ge_stretch(unsigned w, unsigned h, unsigned pitch, unsigned dx, unsigned dy, unsigned dw, unsigned dh)
+ {
+ 	hw_ge_stretch_with(w, h, pitch, dx, dy, dw, dh, NULL, 0);
+diff --git a/common/hw_ge.h b/common/hw_ge.h
+index d8f1e24..d18e578 100644
+--- a/common/hw_ge.h
++++ b/common/hw_ge.h
+@@ -59,5 +59,7 @@ typedef struct { unsigned slot, w, h, x, y, alpha; } HwGeOverlay;
+ void *hw_ge_overlay(unsigned slot);		/* where to draw it (pitch = its width) */
+ void hw_ge_stretch_with(unsigned w, unsigned h, unsigned pitch, unsigned dx, unsigned dy, unsigned dw, unsigned dh,
+ 			const HwGeOverlay *ov, unsigned n);
++void hw_ge_stretch_buffer_with(size_t offset, unsigned w, unsigned h, unsigned pitch, unsigned dx, unsigned dy,
++			       unsigned dw, unsigned dh, const HwGeOverlay *ov, unsigned n);
+ 
+ #endif
+diff --git a/hub/nzeus-retro.c b/hub/nzeus-retro.c
+index 8b63285..8095017 100644
+--- a/hub/nzeus-retro.c
++++ b/hub/nzeus-retro.c
+@@ -208,6 +208,8 @@ static void osd_expire(void)
+ static char cfg_path[540];
+ static int cfg_ge = -1, cfg_fps = -1, cfg_pic = -1;	/* -1 = not set for this game */
+ static int ge_default = 1, fps_default = 0;
++static uint16_t *ge_cached;			/* optional 1 MiB cached GE buffer (hw_ge_buffer) */
++
+ static int use_ge(void) { return hw_ge_ready() && (cfg_ge >= 0 ? cfg_ge : ge_default); }
+ static int show_fps(void) { return cfg_fps >= 0 ? cfg_fps : fps_default; }
+ 
+@@ -314,9 +316,11 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch)
+ 	fps_count++;
+ 	{
+ 		size_t room = 0;
+-		uint16_t *src = use_ge() ? hw_ge_src(&room) : NULL;
++		size_t frame_bytes = (size_t)w * h * 2;
++		int from_buf = (use_ge() && ge_cached && frame_bytes <= 0x100000u);
++		uint16_t *src = from_buf ? ge_cached : (use_ge() ? hw_ge_src(&room) : NULL);
+ 
+-		if (src && (size_t)w * h * 2 <= room) {	/* the GE stretches: write the picture once, at its own size */
++		if (src && (from_buf || frame_bytes <= room)) {	/* the GE stretches: write the picture once, at its own size */
+ 			unsigned y;
+ 
+ 			hw_ge_wait();				/* (it may still read the last one) */
+@@ -331,11 +335,13 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch)
+ 					memcpy(src + (size_t)y * w, srcline, (size_t)w * 2);
+ 				}
+ 			}
++			if (from_buf) hw_ge_buffer_sync(0, frame_bytes);
+ 			{					/* the counter and the pop-up go with the picture (no flicker) */
+ 				HwGeOverlay ov[HW_GE_OVL_SLOTS];
+ 				unsigned n = gameui_overlays_ge(fps_text(), osd_value, ov);
+ 
+-				hw_ge_stretch_with(w, h, w, ox, oy, dw, dh, ov, n);
++				if (from_buf) hw_ge_stretch_buffer_with(0, w, h, w, ox, oy, dw, dh, ov, n);
++				else hw_ge_stretch_with(w, h, w, ox, oy, dw, dh, ov, n);
+ 			}
+ 			if (stats_on) ns_video += mono_ns() - t_start;
+ 			return;
+@@ -985,6 +991,7 @@ int retro_main(int argc, char **argv)
+ 	signal(SIGABRT, crashed);
+ 	if (open_screen()) { unload_game(); core_deinit(); return 3; }
+ 	if (hw_ge_open(fb_fd, fb, fb_size)) fputs("nzeus-retro: no GE, the processor stretches\n", stderr);
++	else ge_cached = (uint16_t *)hw_ge_buffer(0, 0);
+ 	gameui_init();
+ 	open_buttons();
+ 	printf("RETRO %s %ux%u %.2f fps, %.0f Hz, buttons on %d device(s)\n", base, av.geometry.base_width,
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,65 @@
+From 092b216919b3b90c7e22baccb94909a44d48f5f3 Mon Sep 17 00:00:00 2001
+From: Shivakumar Anandan <shivakumar.anandan@outlook.com>
+Date: Thu, 31 Dec 2026 20:59:15 +0530
+Subject: [PATCH 3/4] perf(mem): skip ROM malloc/fread when libretro core sets
+ need_fullpath (7c)
+
+---
+ hub/nzeus-retro.c | 30 +++++++++++++++++++-----------
+ 1 file changed, 19 insertions(+), 11 deletions(-)
+
+diff --git a/hub/nzeus-retro.c b/hub/nzeus-retro.c
+index 3ab1fd2..169ad6e 100644
+--- a/hub/nzeus-retro.c
++++ b/hub/nzeus-retro.c
+@@ -911,12 +911,14 @@ static void crashed(int sig)
+ int retro_main(int argc, char **argv)
+ {
+ 	struct retro_game_info gi = { 0 };
++	struct retro_system_info si = { 0 };
+ 	struct retro_system_av_info av;
++	void (*get_sys_info)(struct retro_system_info *) = NULL;
+ 	struct timespec next, now;
+ 	const char *core, *rom, *base;
+-	long sz, period_ns;
++	long sz = 0, period_ns;
+ 	unsigned long last_save = 0, frame = 0;
+-	void *h, *data;
++	void *h, *data = NULL;
+ 	FILE *f;
+ 	int a = 1;
+ 
+@@ -944,15 +946,21 @@ int retro_main(int argc, char **argv)
+ 	*(void **)&core_ser_size = dlsym(h, "retro_serialize_size");
+ 	*(void **)&core_ser = dlsym(h, "retro_serialize");
+ 	*(void **)&core_unser = dlsym(h, "retro_unserialize");
+-
+-	f = fopen(rom, "rb");
+-	if (!f) { perror(rom); return 3; }
+-	fseek(f, 0, SEEK_END);
+-	sz = ftell(f);
+-	rewind(f);
+-	data = sz > 0 ? malloc(sz) : NULL;
+-	if (!data || fread(data, 1, sz, f) != (size_t)sz) { fprintf(stderr, "nzeus-retro: cannot read %s\n", rom); return 3; }
+-	fclose(f);
++	*(void **)&get_sys_info = dlsym(h, "retro_get_system_info");
++	if (get_sys_info) get_sys_info(&si);
++
++	if (si.need_fullpath) {
++		if (access(rom, R_OK) != 0) { perror(rom); return 3; }
++	} else {
++		f = fopen(rom, "rb");
++		if (!f) { perror(rom); return 3; }
++		fseek(f, 0, SEEK_END);
++		sz = ftell(f);
++		rewind(f);
++		data = sz > 0 ? malloc(sz) : NULL;
++		if (!data || fread(data, 1, sz, f) != (size_t)sz) { fprintf(stderr, "nzeus-retro: cannot read %s\n", rom); return 3; }
++		fclose(f);
++	}
+ 
+ 	base = strrchr(rom, '/');
+ 	base = base ? base + 1 : rom;
+-- 
+2.54.0 (Apple Git-157)
+

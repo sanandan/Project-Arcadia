@@ -1,0 +1,78 @@
+From 994770c08c3b2ca6339e64369fcbcdbe6ec8c283 Mon Sep 17 00:00:00 2001
+From: Shivakumar Anandan <shivakumar.anandan@outlook.com>
+Date: Thu, 31 Dec 2026 21:23:26 +0530
+Subject: [PATCH 4/4] fix(audio,ge): precompute Q16.16 step_fp, guard zero
+ dims, match Debian mipsel PIE -mfp32 ABI
+
+---
+ common/hw_ge.c    |  3 ++-
+ hub/nzeus-retro.c | 17 ++++++++++++-----
+ 2 files changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/common/hw_ge.c b/common/hw_ge.c
+index c3de62d..787ba4c 100644
+--- a/common/hw_ge.c
++++ b/common/hw_ge.c
+@@ -428,7 +428,8 @@ void hw_ge_stretch_with(unsigned w, unsigned h, unsigned pitch, unsigned dx, uns
+ void hw_ge_stretch_buffer_with(size_t offset, unsigned w, unsigned h, unsigned pitch, unsigned dx, unsigned dy,
+ 			       unsigned dw, unsigned dh, const HwGeOverlay *ov, unsigned n)
+ {
+-	if (!ready || drv < 0 || !buf || offset + ((size_t)(h - 1) * pitch + w) * 2 > HC16XX_GE_BUF_SIZE) return;
++	if (!ready || drv < 0 || !buf || !w || !h || !dw || !dh || !pitch ||
++	    offset + ((size_t)(h - 1) * pitch + w) * 2 > HC16XX_GE_BUF_SIZE) return;
+ 	stretch_with_src(buf_phys + (uint32_t)offset, w, h, pitch, dx, dy, dw, dh, ov, n);
+ }
+ 
+diff --git a/hub/nzeus-retro.c b/hub/nzeus-retro.c
+index 169ad6e..eed02e6 100644
+--- a/hub/nzeus-retro.c
++++ b/hub/nzeus-retro.c
+@@ -683,9 +683,17 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
+ /* ---------- sound ---------- */
+ #define OUT_RATE 44100
+ static double in_rate = OUT_RATE;
++static uint32_t in_step_fp = 65536u;
+ static uint32_t frac_fp;
+ static int16_t last_l, last_r;
+ 
++static void set_audio_rate(double rate)
++{
++	in_rate = (rate > 1000.0 && rate < 384000.0) ? rate : OUT_RATE;
++	in_step_fp = (uint32_t)((in_rate * 65536.0) / OUT_RATE + 0.5);
++	if (!in_step_fp) in_step_fp = 1;
++}
++
+ /* Write all of it to the card. The card's buffer being full is what paces the
+  * player; give up after 60 ms (no card, or it stalled) so the picture goes on. */
+ static void pcm_flush(const int16_t *buf, size_t n)
+@@ -720,15 +728,14 @@ static size_t audio_batch(const int16_t *in, size_t frames)
+ static size_t audio_batch_inner(const int16_t *in, size_t frames)
+ {
+ 	static int16_t out[2048 * 2];
+-	uint32_t step_fp;
++	uint32_t step_fp = in_step_fp ? in_step_fp : 65536u;
+ 	size_t i, n = 0;
+ 
+-	if (in_rate == OUT_RATE) {
++	if (!in || !frames) return 0;
++	if (step_fp == 65536u) {
+ 		pcm_flush(in, frames);
+ 		return frames;
+ 	}
+-	step_fp = (uint32_t)((in_rate * 65536.0) / OUT_RATE + 0.5);
+-	if (!step_fp) step_fp = 1;
+ 	for (i = 0; i < frames; i++) {
+ 		int16_t l = in[i * 2], r = in[i * 2 + 1];
+ 		int32_t dl = (int32_t)l - (int32_t)last_l;
+@@ -993,7 +1000,7 @@ int retro_main(int argc, char **argv)
+ 	if (!load_game(&gi)) { fputs("nzeus-retro: the core did not accept the game\n", stderr); return 3; }
+ 	get_av_info(&av);
+ 	set_aspect(av.geometry.aspect_ratio);
+-	in_rate = av.timing.sample_rate > 0 ? av.timing.sample_rate : OUT_RATE;
++	set_audio_rate(av.timing.sample_rate);
+ 	period_ns = (long)(1e9 / (av.timing.fps > 1 ? av.timing.fps : 60.0));
+ 	target_fps = av.timing.fps > 1 ? av.timing.fps : 60.0;
+ 	srm_load();
+-- 
+2.54.0 (Apple Git-157)
+
