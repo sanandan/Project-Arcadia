@@ -1,0 +1,12 @@
+diff --git a/savestate.c b/savestate.c
+index e176fec..5eeca3f 100644
+--- a/savestate.c
++++ b/savestate.c
+@@ -207,6 +207,7 @@ bool gba_load_state(const void* src)
+   instruction_count = 0;
+   reg[OAM_UPDATED] = 1;
+   memset(&reg[PAL_UPDATED], 1, 16);
++  sound_frequency_changed(); /* issue #315 */
+ 
+   return true;
+ }
