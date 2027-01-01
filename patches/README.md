@@ -62,4 +62,6 @@ All binaries are cross-compiled on macOS Apple Silicon using Project Arcadia's c
     make -j8 platform=unix CPU_ARCH=mips HAVE_DYNAREC=1 MMAP_JIT_CACHE=0 \
     CC="zig cc -target mipsel-linux-gnueabihf.2.36 -mcpu=mips32r2 -mfp32 -mdspr2 -O3 -falign-functions=32 -DPIC -fPIC" \
     LDFLAGS="-shared -s -Wl,-Bsymbolic"
+  # Fail build unless the expected 1b47df2 BIOS bytes are embedded in gpsp_libretro.so
+  python3 -c 'assert open("bios/open_gba_bios.bin","rb").read() in open("gpsp_libretro.so","rb").read(), "BIOS mismatch!"'
   ```
