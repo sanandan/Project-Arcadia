@@ -45,8 +45,9 @@ All binaries are cross-compiled on macOS Apple Silicon using Project Arcadia's c
     LDFLAGS="-shared -s -Wl,--symbol-ordering-file=patches/snes9x2005/functions.lld.txt"
   ```
 
-## 5. `gpsp_libretro.so` (GBA — `master @ e887ade`)
-- **Upstream base:** `https://github.com/libretro/gpsp` @ `e887ade` (+ `patches/gpsp/mips-cacheflush.patch`, 106 commits ahead of `5819380c`: MIPS branch cache `584a00d6`, idle loops `26d9c35b`, inline block transfers `caffe41c`, `-fPIC` fix `25bb488d`).
+## 5. `gpsp_libretro.so` (GBA — **[REVERTED TO STOCK `5819380c` — UNDER BISECT]**)
+- **Status:** **DO NOT SHIP `e887ade` YET.** Reverted to stock `gpsp_libretro.so.orig` (`5819380c`, `e505a90a...`) after 118-game QA caught black/white-screen regressions on *Ecks vs. Sever* and *Final Fantasy VI Advance*. Also requires upstream issue #315 fix (`sound_frequency_changed()` in `gba_load_state()`).
+- **Upstream tested:** `https://github.com/libretro/gpsp` @ `e887ade` (+ `patches/gpsp/mips-cacheflush.patch`).
 - **Build command:**
   ```bash
   patch -p1 < patches/gpsp/mips-cacheflush.patch
