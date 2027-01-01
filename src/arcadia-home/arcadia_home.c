@@ -8069,6 +8069,9 @@ static void handle_key_ex(int code, int down, int is_repeat) {
             if (!was_chord && g_screen == SCR_HOME) {
                 g_search_row = 0; g_search_col = 0;
                 set_screen(SCR_SEARCH);
+            } else if (!was_chord && g_screen == SCR_SEARCH) {
+                g_zone = 0;
+                set_screen(SCR_HOME);
             }
         }
         return;
@@ -8094,6 +8097,29 @@ static void handle_key_ex(int code, int down, int is_repeat) {
         if (code == KEY_LEFTALT) { g_slide_pos = 0.0f; g_slide_right_key = 0; g_slide_right_axis = 0; g_screen = g_prev_screen; }
         else if (code == KEY_LEFTCTRL) { g_slide_pos = 0.0f; g_screen = g_prev_screen; enter_real_sleep(); }
         else if (code == KEY_LEFTSHIFT) { do_power_action(1); }
+        return;
+    }
+    /* Global Game Search on-screen keyboard (handled BEFORE KEY_LEFTCTRL so A actually types!) */
+    if (g_screen == SCR_SEARCH) {
+        if (!down) return;
+        if (code == KEY_UP)         g_search_row = (g_search_row + 3) % 4;
+        else if (code == KEY_DOWN)  g_search_row = (g_search_row + 1) % 4;
+        else if (code == KEY_LEFT)  g_search_col = (g_search_col + 9) % 10;
+        else if (code == KEY_RIGHT) g_search_col = (g_search_col + 1) % 10;
+        else if (code == KEY_ENTER || code == KEY_LEFTALT) { g_zone = 0; set_screen(SCR_HOME); }
+        else if (code == KEY_SPACE) { g_search_query[0] = '\0'; g_sel_game = 0; rebuild_filter(); }
+        else if (code == KEY_LEFTSHIFT) {
+            size_t len = strlen(g_search_query);
+            if (len > 0) g_search_query[len - 1] = '\0';
+            g_sel_game = 0; rebuild_filter();
+        } else if (code == KEY_LEFTCTRL) {
+            char ch = k_osk_rows[g_search_row][g_search_col];
+            size_t len = strlen(g_search_query);
+            if (ch == '>') { g_zone = 0; set_screen(SCR_HOME); }
+            else if (ch == '<') { if (len > 0) g_search_query[len - 1] = '\0'; g_sel_game = 0; rebuild_filter(); }
+            else if (ch == '_') { if (len + 1 < sizeof(g_search_query)) { g_search_query[len] = ' '; g_search_query[len + 1] = '\0'; g_sel_game = 0; rebuild_filter(); } }
+            else if (len + 1 < sizeof(g_search_query)) { g_search_query[len] = ch; g_search_query[len + 1] = '\0'; g_sel_game = 0; rebuild_filter(); }
+        }
         return;
     }
     if (code == KEY_LEFTCTRL) { /* A */
@@ -8498,27 +8524,6 @@ static void handle_key_ex(int code, int down, int is_repeat) {
     }
 
     /* Per-screen navigation */
-    if (g_screen == SCR_SEARCH) {
-        if (code == KEY_UP)    g_search_row = (g_search_row + 3) % 4;
-        else if (code == KEY_DOWN)  g_search_row = (g_search_row + 1) % 4;
-        else if (code == KEY_LEFT)  g_search_col = (g_search_col + 9) % 10;
-        else if (code == KEY_RIGHT) g_search_col = (g_search_col + 1) % 10;
-        else if (code == KEY_ENTER) { set_screen(SCR_HOME); }
-        else if (code == KEY_SPACE) { g_search_query[0] = '\0'; g_sel_game = 0; rebuild_filter(); }
-        else if (code == KEY_LEFTSHIFT) {
-            size_t len = strlen(g_search_query);
-            if (len > 0) g_search_query[len - 1] = '\0';
-            g_sel_game = 0; rebuild_filter();
-        } else if (code == KEY_LEFTCTRL) {
-            char ch = k_osk_rows[g_search_row][g_search_col];
-            size_t len = strlen(g_search_query);
-            if (ch == '>') { set_screen(SCR_HOME); }
-            else if (ch == '<') { if (len > 0) g_search_query[len - 1] = '\0'; g_sel_game = 0; rebuild_filter(); }
-            else if (ch == '_') { if (len + 1 < sizeof(g_search_query)) { g_search_query[len] = ' '; g_search_query[len + 1] = '\0'; g_sel_game = 0; rebuild_filter(); } }
-            else if (len + 1 < sizeof(g_search_query)) { g_search_query[len] = ch; g_search_query[len + 1] = '\0'; g_sel_game = 0; rebuild_filter(); }
-        }
-        return;
-    }
     if (g_screen == SCR_SLOTS && g_slot_game_idx >= 0) {
         GameEntry *g = &g_games[g_slot_game_idx];
         const char *cid = CONSOLES[g->console_idx].id;
